@@ -1,0 +1,7 @@
+# SQLx migration checksums and the policy hash depend on exact file bytes.
+*.sql text eol=lf
+config/policy.toml text eol=lf
+*.sh text eol=lf
+*.png binary
+*.webp binary
+*.mp4 binary

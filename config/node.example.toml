@@ -1,0 +1,135 @@
+# Example configuration for the AInguard central node.
+# Keys match the fields the node actually reads; anything else is ignored.
+# Several settings are also overridable by env: AINGUARD_DATABASE_URL,
+# AINGUARD_NODE_DIR (-> ca_dir), AINGUARD_LLM_URL (-> llm.base_url).
+
+# PostgreSQL connection string (AINGUARD_DATABASE_URL wins).
+# Set explicitly, or provide AINGUARD_DATABASE_URL in the service environment.
+database_url = ""
+
+# Directory holding ca.crt / ca.key / server.crt / server.key.
+ca_dir = "/var/lib/ainguard-node/ca"
+
+# Agent mTLS API (production agent traffic, requires a client cert).
+listen_agent = "0.0.0.0:8443"
+# Enrollment API (server-TLS + one-time binding key; firewall outside provisioning).
+listen_enroll = "0.0.0.0:8444"
+
+# Operator web console (plain HTTP). MUST be a loopback address — the node
+# refuses to start otherwise. Omit the key (or set AINGUARD_WEB_ADDR="") to
+# disable the console entirely. Env override: AINGUARD_WEB_ADDR.
+listen_web = "127.0.0.1:8445"
+# Required when listen_web is set. Provide AINGUARD_WEB_TOKEN or set web_token
+# to a unique random token (32+ printable ASCII characters without spaces).
+
+# Idle poll cadence advertised to agents (seconds).
+poll_interval_secs = 300
+# Poll cadence while a session is mid-planning (burst loop).
+planning_poll_secs = 5
+# Optional autonomous reassessment. 0 leaves new work to manual tasks and
+# schedules (including the hourly update review). Active sessions still advance.
+session_interval_secs = 0
+
+# Optional overrides (compiled-in defaults are used when omitted):
+# policy_path = "/etc/ainguard-node/policy.toml"
+# prompts_dir = "/etc/ainguard-node/prompts"
+
+# Optional periodic "processes" probe. When interval_secs > 0 the node fans an
+# LLM-translated read-only probe (running services + restart-required list) out
+# to all active agents on this cadence. A scheduled run is skipped while a probe
+# ask is still open. Env override: AINGUARD_PROBE_INTERVAL_SECS.
+# 0 (the default) disables the background probe task; omit the whole [probe]
+# table and the node runs without it.
+[probe]
+interval_secs = 0
+
+# Dead-agent detection. An agent is flagged silent once it has missed
+# `missed_polls` advertised polls (`missed_polls` × `poll_interval_secs`), and
+# the node writes one `agent.silent` audit event per crossing — plus
+# `agent.recovered` when it starts reporting again. An agent that enrolled and
+# never checked in at all is flagged too, and marked "never_seen" in the audit
+# detail: a fleet whose agents cannot reach the node must not look healthy just
+# because nothing ever stopped reporting. The count of silent agents is
+# exported as the `ainguard_agent_silent` metric.
+[silence]
+enabled = true
+missed_polls = 3
+check_interval_secs = 60
+
+# Certificate expiry warning. Agents renew their own certificates well before
+# the leaf expires, so a certificate inside this window means self-renewal is
+# broken — the node logs and audits one `cert.expiring_soon` event per
+# certificate per crossing of the threshold (not once per sweep), and exports
+# the count as `ainguard_cert_expiring_soon`. 0 disables the sweep.
+[certs]
+warn_within_days = 30
+
+# Retention pruning (daily). Disabled by default: pruning is destructive, so
+# an existing install should opt in after deciding how much history it needs.
+# The tables are pruned on separate policies because they are different kinds
+# of data — command output is operational exhaust, while `audit_log` is the
+# compliance record of what the fleet was told to do and keeps forever unless
+# someone asks otherwise. `agents`, `sessions` and `asset_context` are never
+# pruned: they are live state, not history. A 0 for any of the three means
+# "keep forever". Deletes run in bounded batches so a large prune never holds
+# one long transaction.
+[retention]
+enabled = false
+results_days = 90          # instruction_results stdout/stderr — the fastest grower
+instructions_days = 180    # terminal instructions only; in-flight work is never pruned
+audit_days = 0             # 0 = keep the compliance record forever (the intended setting)
+
+# Fleet-wide blast-radius controls. Both are opt-in so an unconfigured node
+# behaves exactly as it did before.
+[blast]
+# Freeze all *change* work fleet-wide. Read-only asks and probes keep running,
+# sessions already in progress keep going, and no new session is started, so an
+# operator can still watch a fleet they have frozen. A change is a command the
+# policy engine classifies as anything other than read-only/pkg-query.
+paused = false
+# Maximum change instructions in flight across the whole fleet; 0 = unlimited.
+# Set to 1–2 for a canary roll: a fleet-wide change still enqueues one
+# instruction per agent, but dispatch is throttled to this many at a time.
+max_concurrent_change = 1
+
+[llm]
+# Reasoning backend: "llama" (local OpenAI-compatible server) or "claude" (CLI).
+provider = "llama"
+# Review provider data handling before opting into Claude or a non-loopback URL.
+allow_external_processing = false
+
+# --- llama backend (provider = "llama") ---
+# Any OpenAI-compatible /v1/chat/completions server: a local llama.cpp on
+# 127.0.0.1:8080, or a hosted endpoint. The client POSTs to
+# "{base_url}/v1/chat/completions", so include any path prefix the provider
+# needs — e.g. "https://inference.hetzner.com/api".
+base_url = "http://127.0.0.1:8080"
+model = "local"
+temperature = 0.2
+max_tokens = 900
+
+# Bearer token for a hosted endpoint. Omit for an unauthenticated local
+# server. Prefer the AINGUARD_LLM_API_KEY env var so the secret stays out of
+# this file.
+# api_key = "sk-..."
+#
+# Reasoning models (Qwen3, DeepSeek-R1, …) spend the whole token budget on a
+# thinking preamble and return an empty JSON contract unless thinking is
+# turned off. Enable this for them.
+# disable_thinking = true
+
+# --- claude backend (provider = "claude") ---
+# Uncomment to drive the planner with the Claude CLI instead. It is used
+# strictly as a reasoning oracle: it proposes one command per turn as JSON,
+# with no tools and no shell — the command still passes the policy gate and is
+# executed only by the managed agent. Requires an authenticated `claude` CLI.
+# provider = "claude"
+# claude_bin = "claude"          # path to / name of the executable
+# model = "claude-sonnet-5"      # empty ⇒ the CLI's default model
+
+# --- shared ---
+timeout_secs = 180               # per-turn wall-clock budget for the backend
+max_prompt_chars = 12000         # prompt char budget (approximates ctx size)
+max_turns = 60                   # planner turns per session before it stalls
+max_rejections = 3               # policy/parse rejections per session before stall
+window_turns = 12                # newest turns rendered in full-ish

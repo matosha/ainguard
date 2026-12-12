@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+# Standard hosted runners only. Skip private and internal repositories.
+jobs:
+  linux:
+    name: Linux / PostgreSQL 19
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_DB: ainguard_ci
+          POSTGRES_USER: ainguard_ci
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ainguard_ci -d ainguard_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check formatting and frontend syntax
+        run: |
+          cargo fmt --all -- --check
+          node --check crates/node/web/app.js
+          node --check crates/node/web/console.js
+          bash -n deploy/backup.sh
+      - name: Check documentation and dependency notices
+        run: python3 .github/scripts/check_repository.py
+      - name: Lint Rust
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Build workspace
+        run: cargo build --locked --workspace
+      - name: Verify migrations and run database-backed tests
+        env:
+          AINGUARD_TEST_DATABASE_URL: postgres://ainguard_ci:disposable-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ainguard_ci
+        run: |
+          export AINGUARD_DATABASE_URL="$AINGUARD_TEST_DATABASE_URL"
+          test "$(psql "$AINGUARD_DATABASE_URL" -XAtc "SELECT current_setting('server_version_num')::int / 10000")" = 19
+          target/debug/ainguard-node migrate
+          target/debug/ainguard-node migrate
+          test "$(psql "$AINGUARD_DATABASE_URL" -XAtc 'SELECT count(*) FROM procedures WHERE enabled')" = 0
+          unset AINGUARD_DATABASE_URL
+          cargo test --locked --workspace -- --test-threads=1
+
+  windows:
+    name: Windows / build and test
+    if: github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build workspace
+        run: cargo build --locked --workspace
+      - name: Run workspace tests without PostgreSQL
+        run: cargo test --locked --workspace

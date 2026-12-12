@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AInguard · Fleet security</title>
+<link rel="icon" type="image/webp" href="/ainguard_image.webp">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+<header class="topbar">
+  <h1 id="page-title">Overview</h1><span id="fresh" role="status">Connecting…</span>
+  <span id="mode-summary" class="hint"></span>
+  <button class="btn ghost" id="jump">Jump to…  Ctrl K</button>
+  <div class="topbar-right">
+    <button class="btn primary" id="ask-open-btn" type="button" title="Run a manual task">
+      New task
+    </button>
+    <button class="pending-chip hidden" id="approvals-chip" type="button"
+            title="Instructions held awaiting an operator decision"></button>
+    <div class="summary" id="summary"><span class="dot dot-ok"></span> —</div>
+    <button class="btn ghost" id="refresh-btn" title="Refresh now">Refresh</button>
+  </div>
+  <!-- Second row of the sticky header, so a frozen fleet can never scroll out
+       of sight. Revealed by /api/status. -->
+  <div class="banner hidden" id="blast-banner" role="status"></div>
+</header>
+
+<nav id="rail" aria-label="Workspace">
+<a class="wordmark" href="#overview"><img src="/ainguard_image.webp" width="48" height="48" alt="">AInguard</a>
+<small>Workspace</small><a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Overview</a>
+<a href="#inventory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3z M12 16v4m-5 0h10"/></svg>Fleet</a>
+<a href="#findings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 20H2z M12 9v4m0 3v1"/></svg>Findings</a>
+<a href="#asks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 4-5m3 3h8M4 16l2 2 4-5m3 3h8"/></svg>Tasks</a>
+<a href="#approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Approvals<span id="pending"></span></a>
+<small>Automation</small><a href="#procedures"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3z M3 10h18M8 3v4m8-4v4"/></svg>Schedules</a>
+<small>System</small><a href="#history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Activity</a>
+<a href="#health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h1m-1 10h1"/></svg>Node health</a>
+<a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h11m4 0h1M10 5h4v4h-4zM15 15h4v4h-4z"/></svg>Settings</a>
+</nav>
+<dialog id="palette"><input type="search" id="jump-search" aria-label="Search pages" placeholder="Jump to a page…"><div id="destinations"></div></dialog>
+<main>
+  <div id="refresh-error" role="alert" class="hidden"></div>
+  <section class="workspace" id="overview-view">
+    <form class="composer" id="compose"><strong>✦ Ask AInguard</strong><input id="prompt" required maxlength="4096" placeholder="What would you like to review?" aria-label="Task instructions"><button class="btn primary">Review task →</button></form>
+    <div class="tools" id="suggestions"><button>Summarize maintenance status</button><button>Review pending updates</button></div>
+    <div id="metrics" class="metrics">Loading fleet data…</div>
+    <div class="split"><article><h2>Fleet connectivity</h2><div id="tiles"></div><div id="legend"></div><div id="sessions"></div></article><article><h2>Needs attention</h2><div id="attention"></div></article></div>
+    <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
+  </section>
+  <section class="workspace hidden" id="health-view"><article><h2>Node &amp; automation</h2><div id="components"></div></article><article><h2>Instruction outcomes · 7 days UTC</h2><div id="trend"></div><button id="report" class="btn">Download JSON report</button></article></section>
+  <section class="workspace hidden" id="settings-view"><article><h2>Console preferences</h2><label class="check"><input type="checkbox" id="compact"> Compact layout</label><p>Preferences and saved selections are local to this browser.</p><button id="reset-groups" class="btn">Clear saved selections</button></article><article><h2>Execution policy</h2><p id="policy"></p><div id="defaults"></div><p>Policy changes are managed on the node. Review each proposed operation before approval.</p></article></section>
+  <section class="workspace hidden" id="findings-view"><article><h2>Operator findings</h2><p>Record maintenance issues and their supporting evidence. Verification is an operator assessment.</p><form class="tools" id="record"><input id="issue" placeholder="Finding title" aria-label="Finding title" required maxlength="200"><select id="severity" aria-label="Severity"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select><input id="evidence" required maxlength="1000" placeholder="Affected assets and evidence" aria-label="Evidence"><button class="btn primary">Record finding</button></form></article><div class="tools"><input id="find-search" placeholder="Filter findings" aria-label="Filter findings"><label><input type="checkbox" id="include-resolved"> Include resolved</label></div><div id="issues"></div><article><h2>Planner summaries</h2><p>Latest nonempty session summary per agent. These are not verified findings.</p><div id="summaries"></div></article></section>
+  <section class="workspace hidden" id="task-view"><a href="#asks">← Task runs</a><article id="run"></article></section>
+  <div class="ask-modal-overlay hidden" id="ask-modal-overlay">
+    <div class="ask-modal">
+      <div class="ask-modal-header">
+        <h2>Run a task</h2>
+        <button class="ask-modal-close" id="ask-modal-close" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="ask-form" autocomplete="off" class="ask-modal-body">
+        <label for="ask-input">Task instructions</label>
+        <textarea id="ask-input" class="ask-input" rows="3" required maxlength="4096"
+                  placeholder="Which package updates are pending?"></textarea>
+        <label class="check"><input type="checkbox" id="ask-update"> Update review only · try one alternate query on failure</label>
+        <fieldset id="ask-targets"><legend>Target agents</legend></fieldset>
+        <div class="modal-actions"><button type="submit" class="btn primary" id="ask-btn">Run task</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main view (tabs) -->
+  <section class="content hidden" id="main-view">
+    <div class="main-col">
+
+      <section id="tab-asks" class="tab-pane active">
+        <div class="tools"><input type="search" id="task-filter" placeholder="Filter tasks or status" aria-label="Filter tasks"></div><div id="asks-list" class="asks-list"></div>
+      </section>
+
+      <section id="tab-approvals" class="tab-pane">
+        <div id="approvals-list" class="approvals"></div>
+      </section>
+
+      <section id="tab-history" class="tab-pane">
+        <div class="history-toolbar">
+          <label class="check"><input type="checkbox" id="history-failures"> Failures only (last 100)</label>
+          <label class="filter">
+            Agent
+            <select id="history-agent">
+              <option value="">All agents</option>
+            </select>
+          </label>
+        </div>
+        <div id="history" class="history"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- Fleet workspace -->
+  <section class="content hidden" id="inventory-view">
+    <div class="main-col">
+      <div class="inventory-header">
+        <h2>Agent inventory</h2>
+        <div class="inventory-search">
+          <input id="inventory-search" class="inventory-search-input" type="search" aria-label="Search inventory" placeholder="Search hostname, OS or IP">
+          <select id="connection" aria-label="Connectivity"><option value="">All connections</option><option>Connected</option><option>Offline</option></select><select id="groups" aria-label="Saved selection"></select><button id="save-group" class="btn">Save selection</button><span class="inventory-count" id="inventory-count"></span>
+          <button class="btn" id="inventory-clear">Clear selection</button>
+          <button class="btn primary" id="inventory-task">New task</button>
+        </div>
+        <div id="inventory-list" class="inventory-list"></div>
+        <h2>Process checks</h2>
+        <div class="probe-toolbar">
+          <button class="btn primary" id="probe-btn">Check processes</button>
+          <span class="hint" id="probe-scope"></span>
+        </div>
+      </div>
+      <div id="probes-list" class="asks-list"></div>
+      <div id="probe-detail"></div>
+    </div>
+  </section>
+
+  <!-- Schedules workspace -->
+  <section class="content hidden" id="procedures-view">
+    <div class="main-col">
+      <div class="proc-toolbar">
+        <button class="btn primary" id="proc-new-btn" type="button">New schedule</button>
+        <span class="hint">Schedules use UTC. Results appear in Tasks.</span>
+      </div>
+      <div id="procedures-list" class="procs-list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="token-overlay" class="overlay hidden">
+  <div class="modal">
+    <h2>Console token required</h2>
+    <p>Enter the node’s operator token to continue. Use a trusted browser.</p>
+    <input type="password" id="token-input" placeholder="bearer token" autocomplete="off">
+    <div class="modal-actions">
+      <button class="btn primary" id="token-save">Unlock</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirm-overlay" class="overlay hidden">
+  <div class="modal">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-body"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="confirm-cancel">Cancel</button>
+      <button class="btn ghost hidden" id="confirm-alt"></button>
+      <button class="btn primary" id="confirm-ok">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div id="asset-overlay" class="overlay hidden">
+  <div class="modal wide">
+    <button class="modal-close" id="asset-close" type="button" aria-label="Close asset detail">✕</button>
+    <div id="asset-modal"></div>
+  </div>
+</div>
+
+<div id="proc-overlay" class="overlay hidden">
+  <div class="modal">
+    <button class="modal-close" id="proc-close" type="button" aria-label="Close procedure form">✕</button>
+    <h2 id="proc-modal-title">New procedure</h2>
+    <form id="proc-form" class="proc-fields" autocomplete="off">
+      <label>Name
+        <input type="text" id="proc-name" required maxlength="120" placeholder="Nightly patch scan">
+      </label>
+      <div class="field-row">
+        <label class="grow">Kind
+          <select id="proc-kind">
+            <option value="patch">patch — update / patch management</option>
+            <option value="security">security — CVE / GHSA check</option>
+            <option value="custom">custom — anything else</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="proc-enabled" checked> enabled</label>
+      </div>
+      <label class="hidden" id="proc-cve-label">Advisory
+        <input type="text" id="proc-cve" placeholder="CVE-2024-1234  or  GHSA-xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">
+      </label>
+      <label>Task instructions
+        <textarea id="proc-question" rows="3" required spellcheck="false"
+                  placeholder='What the node should check, in plain language. e.g. “Which security updates are pending and can be installed without a reboot?”'></textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="proc-update"> Update review only · try one alternate query on failure</label>
+      <fieldset id="proc-targets"><legend>Target agents</legend></fieldset>
+      <div class="tools"><select id="frequency" aria-label="Frequency"><option>Daily</option><option>Weekdays</option><option>Custom</option></select><input type="time" id="clock" aria-label="UTC time"><span id="preview"></span></div><label>Schedule in UTC (minute hour day month weekday)
+        <input type="text" id="proc-cron" required pattern="[0-9\*,\-\/\?]+ [0-9\*,\-\/\?]+ [0-9\*,\-\/\?]+ [0-9\*,\-\/\?]+ [0-9\*,\-\/\?]+" placeholder="0 2 * * *  (daily at 02:00)" spellcheck="false" autocomplete="off">
+      </label>
+      <label>Description (optional)
+        <input type="text" id="proc-desc" maxlength="300" placeholder="Why this check runs">
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="proc-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="proc-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script src="/console.js"></script>
+</body>
+</html>

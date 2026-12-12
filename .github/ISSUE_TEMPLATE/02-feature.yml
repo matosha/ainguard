@@ -1,0 +1,44 @@
+name: "Feature request"
+description: "Suggest an improvement and describe who would benefit."
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** For a suspected security issue, stop here and follow [private reporting instructions](https://github.com/matosha/ainguard/blob/main/SECURITY.md).
+        Use synthetic examples. Do not share tokens, keys, real fleet details, configuration files, raw logs or unredacted screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What problem are you trying to solve?"
+      description: "Describe a real workflow without identifying your organisation or hosts."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behaviour"
+      description: "What should change, and how would you know it worked?"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives considered"
+      description: "What have you tried, and why was it insufficient?"
+    validations:
+      required: false
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact on existing installations"
+      description: "Consider defaults, operator consent, data handling and compatibility."
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public posting check
+      options:
+        - label: I have removed sensitive information from the title, description and any attachments.
+          required: true

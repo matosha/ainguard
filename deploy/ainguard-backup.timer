@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily AInguard node backup (CA + database)
+
+[Timer]
+# Nightly, off the hour, with jitter so a fleet of nodes does not all hit
+# their databases at the same instant.
+OnCalendar=*-*-* 02:17:00
+RandomizedDelaySec=45m
+# If the node was down at 02:17, run the backup when it comes back rather
+# than skipping the day.
+Persistent=true
+AccuracySec=1m
+Unit=ainguard-backup.service
+
+[Install]
+WantedBy=timers.target

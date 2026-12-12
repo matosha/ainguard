@@ -1,0 +1,41 @@
+[Unit]
+Description=AInguard central patch management node
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=ainguard
+Group=ainguard
+WorkingDirectory=/var/lib/ainguard-node
+ExecStart=/usr/local/bin/ainguard-node serve --config /etc/ainguard-node/node.toml
+Restart=always
+RestartSec=5s
+Environment=RUST_LOG=info,ainguard_node=debug
+
+# Security hardening
+#
+# No CapabilityBoundingSet / AmbientCapabilities grant is needed: every default
+# listener is above 1024 (8443 agent mTLS, 8444 enrollment, 8445 console), so
+# the node binds them as an unprivileged user. This unit used to grant
+# CAP_NET_BIND_SERVICE for a port it never used; the empty bounding set is the
+# honest description of what the node needs.
+#
+# If you reconfigure listen_agent / listen_enroll / listen_web — or pass --config
+# pointing at a file that does — to a port below 1024, add both lines back:
+#
+#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#   AmbientCapabilities=CAP_NET_BIND_SERVICE
+#
+# Without them the bind fails at startup with EACCES, which systemd reports as
+# a bare 200/CHDIR-style failure unless you read the journal.
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ainguard-node
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

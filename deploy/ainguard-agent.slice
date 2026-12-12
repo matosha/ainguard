@@ -1,0 +1,39 @@
+[Unit]
+Description=AInguard agent slice — resource envelope for the root agent
+Documentation=https://github.com/matosha/ainguard
+Before=slices.target
+
+# Resource bounds for every process ainguard-agent.service spawns.
+#
+# The agent runs as root and executes commands it was told to run by the node,
+# which in turn takes them from an LLM planner. The planner's output is an
+# untrusted input source, so a large share of what this agent does cannot be
+# predicted at unit-authoring time — which makes "bound the blast radius" and
+# "do not pretend to confine" the only honest options. These limits are the
+# bound; see the threat-model block in ainguard-agent.service for why the
+# filesystem-hardening directives are deliberately absent.
+#
+# The numbers are a ceiling, not a budget: an ordinary package upgrade sits
+# far below them. They exist so that a looping script or a fork bomb disables
+# one patch run rather than the host.
+#
+# Install this file next to the service unit — the bounds live here, so a
+# deployment that copies only the .service silently loses them.
+
+[Slice]
+# A dpkg/apt pipeline forks a fair amount (maintainer scripts, debconf), but
+# 512 is comfortably past anything a legitimate patch run reaches. Any fork
+# beyond it fails with EAGAIN instead of starving the host's PID space.
+TasksMax=512
+
+# Kernel-shipping upgrades (initramfs, kernel image) are the memory peak of a
+# normal run and stay well under 2G; a runaway command that tries to allocate
+# past it is OOM-killed inside this slice, not by the host OOM killer picking
+# a victim among unrelated services.
+MemoryMax=2G
+MemorySwapMax=1G
+
+# Throttles rather than kills — a build or a slow patch keeps progressing,
+# just without monopolising every core. Raise it where patching windows are
+# tight; the point is that one command cannot make the host unresponsive.
+CPUQuota=200%

@@ -1,0 +1,80 @@
+name: "Platform compatibility"
+description: "Report a platform-specific build, installation or runtime problem."
+title: "[Platform] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** For a suspected security issue, stop here and follow [private reporting instructions](https://github.com/matosha/ainguard/blob/main/SECURITY.md).
+        Use synthetic examples. Do not share tokens, keys, real fleet details, configuration files, raw logs or unredacted screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: "AInguard version or commit"
+      description: "Use a release number or short commit ID. If unknown, say so."
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: "Affected component"
+      options:
+        - "Node"
+        - "Agent"
+        - "Web console"
+        - "Planner integration"
+        - "Packaging or deployment"
+        - "Other or unsure"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: "Operating system and version"
+      description: "Include the distribution or edition and version, not the machine name."
+    validations:
+      required: true
+  - type: dropdown
+    id: architecture
+    attributes:
+      label: "CPU architecture"
+      options:
+        - "x86-64 (AMD64)"
+        - "ARM64 (AArch64)"
+        - "Other or unknown"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: "When does the problem occur?"
+      options:
+        - "Build"
+        - "Installation"
+        - "Startup"
+        - "Runtime"
+        - "Upgrade"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: "Expected and observed behaviour"
+      description: "Describe the steps using a clean test environment. Summarise errors without sharing raw logs."
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: "Other environments tested"
+      description: "List any platform or version where the same steps worked."
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public posting check
+      options:
+        - label: I have removed sensitive information from the title, description and any attachments.
+          required: true

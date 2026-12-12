@@ -1,0 +1,65 @@
+# Privacy in AInguard
+
+**AInguard is self-hosted software, not a hosted service.** The project maintainers publish the software on GitHub. They do not operate your installation, have access to it by default or receive routine reports from your fleet. The project has no separate website, hosted console or privacy inbox.
+
+The person or organisation running an installation chooses the hosts, database, AI provider, logging and backup destinations. **For questions about data held by an installation, contact its operator, not the public GitHub repository.**
+
+## What an installation processes
+
+| Activity | Data that may be processed | Where it goes |
+| --- | --- | --- |
+| Enrollment and check-ins | Hostname, IP address observed by the node, agent and protocol versions, operating system, boot identifier, uptime, package manager, container status and certificate information | From the agent to the configured node; the node stores inventory and related records in PostgreSQL. Not every check-in field is retained. |
+| Tasks and planner sessions | Operator requests, selected hosts, commands, host context, summaries, output, errors, exit status and timing | The node and its database, the relevant agents and, for AI-assisted work, the configured planner. |
+| Approvals, schedules and findings | Decisions, notes, recurring task text, target selections, evidence and changes of finding stage | The operator's PostgreSQL database and console. Findings and notes are stored as plain text. |
+| Diagnostics and reports | Operational events, timestamps, identifiers, error messages and aggregate counts | Local logs, configured log collectors, monitoring systems and downloaded reports. |
+
+**Monitor mode still reports inventory and connectivity.** It does not accept remote commands. Hostnames, addresses, file paths and output can identify people or reveal confidential information even when no personal details were deliberately requested. Avoid putting secrets or unnecessary personal information into tasks, findings and approval notes.
+
+## AI processing and other network traffic
+
+The default planner endpoint is `http://127.0.0.1:8080`. Claude and non-loopback model endpoints require the operator to set `allow_external_processing = true` under `[llm]`. This is an installation setting, not consent from individual users of managed devices.
+
+Depending on the operation, a model request may include a task description, host characteristics, session summaries, prior commands, output and error messages. Prompt size limits are not a privacy filter. A loopback endpoint may forward requests elsewhere. Before enabling inference, check the actual destination and the provider's logging, caching, retention, training and deletion terms. The project maintainers cannot delete provider-held copies.
+
+The current node, agent and console do not include a built-in analytics or crash-reporting service that sends usage data to the project. The console serves its own scripts, styles and artwork. This does **not** mean an installation is offline: agents contact the node, the node can contact a remote database or planner, and maintenance work may contact package repositories or other services. The node also exposes local health and metrics endpoints. External monitoring and log forwarding are controlled by the operator.
+
+## Console and browser storage
+
+The console uses a shared operator token, not individual user accounts. Anyone with authorised console access can see shared records. An audit entry naming `operator` does not establish which person made a decision.
+
+- **Persistent browser storage:** the console saves the bearer token, named agent selections and compact layout preference in `localStorage` for the console origin. Closing the tab does not remove these entries.
+- **Tab storage:** connectivity and history/finding filters use `sessionStorage`.
+- **Downloads:** the Node health JSON report contains aggregate counts and status, not raw task output. Downloads, screenshots and clipboard copies are separate from browser site data.
+
+Use a trusted browser profile. To remove saved console data, close other console tabs and clear site data for the console origin in that profile. Clearing saved selections alone does not remove the token. Clearing site data does not revoke the token, remove downloads or erase database records. If access needs to be revoked, the operator must rotate the shared token and restart the node.
+
+## Retention and deletion
+
+**Automatic database pruning is off by default.** The following periods apply only after the operator enables `[retention]`. A value of `0` means no age-based expiry for that category.
+
+| Category | Default when pruning is enabled |
+| --- | --- |
+| Instruction results, including output and errors | 90 days |
+| Terminal instructions | 180 days; deleting an instruction also removes its result |
+| Audit records | No automatic expiry |
+
+Pruning runs in batches, not at an exact deletion deadline. It does not remove inventory, host context, sessions, task descriptions, schedules or operator findings. Resolving a finding does not erase it. Review the effective settings in **Settings** and the [operator manual](docs/user-manual.md).
+
+Other copies have separate lifetimes:
+
+- **Managed hosts:** the agent keeps enrollment files and local state, including up to four recent result submissions for retries. Removing an agent from the node does not erase those files.
+- **Node:** retiring an agent preserves history. Purging removes its linked inventory, context, sessions, instructions and results, but does not guarantee removal of references in audit records, schedules, free-text notes or independent findings.
+- **Backups:** the bundled backup script encrypts the CA archive. **The separate PostgreSQL dump (`db.dump`) is not encrypted by the script.** Protect the entire backup destination and apply a separate retention policy. Restoring an older backup can reintroduce deleted records.
+- **Other systems:** database replicas, service logs, exports, browser profiles and AI providers may retain copies after an operator removes a record from the console.
+
+Operators should document who can access these records, what purposes justify collection, how long copies are kept and how people can request access, correction or deletion. Follow the requirements applicable to your deployment. See the [runbook](RUNBOOK.md) for backup and recovery procedures.
+
+## Voluntary support
+
+The README and GitHub Sponsor button link to Buy Me a Coffee, an independent service. If you follow the link, that service and its payment providers handle your visit and any payment under their own policies. The AInguard application does not embed donation widgets or send fleet data to the funding platform.
+
+## GitHub and project reports
+
+Visiting the repository, opening an issue or submitting a contribution involves GitHub, separately from running AInguard. GitHub processes account and activity information under its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Public issues, comments and commit metadata can be copied or indexed.
+
+For ordinary bugs, use synthetic examples and follow [Contributing](CONTRIBUTING.md). For suspected security issues, follow the [private reporting instructions](SECURITY.md). Never submit live credentials, unredacted logs, identifiable fleet records or full database exports, even in a private report.

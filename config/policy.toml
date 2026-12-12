@@ -1,0 +1,389 @@
+# AInguard policy ruleset — compiled into BOTH node and agent binaries.
+#
+# Evaluation order (common/src/policy.rs):
+#   1. ALL action="deny" rules are checked first (any match → rejected, every mode).
+#   2. action="classify" rules: first match wins → risk class.
+#   3. Sanity heuristics (non-interactive installs, no reboots in containers).
+#   4. Hardcoded mode matrix gates the risk class.
+# Unclassified commands → risk "unknown" → operator approval in every mode.
+#
+# This is triage, not a sandbox: shell regexes are evadable. It exists to stop
+# an errant LLM from doing obviously catastrophic things, not to make arbitrary
+# shell safe.
+
+# ------------------------------------------------------------------ denylist
+
+[[rule]]
+name = "no-rm-rf"
+pattern = 'rm\s+[^&|;]*-([a-zA-Z]*r[a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-rm-no-preserve-root"
+pattern = 'rm\s+[^&|;]*--no-preserve-root'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-rm-root"
+pattern = 'rm\s+[^&|;]*\s/\*?\s*$'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-mkfs"
+pattern = '\bmkfs(\.[a-z0-9]+)?\b'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-wipefs"
+pattern = '\bwipefs\b'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-dd-to-device"
+pattern = '\bdd\b[^&|;]*\bof=/dev/'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-fork-bomb"
+pattern = ':\(\)\s*\{'
+category = "catastrophic_fs"
+action = "deny"
+
+[[rule]]
+name = "no-remote-shell-pipe"
+pattern = '(curl|wget)\s[^|\n]*(\||&&|;)\s*(sudo\s+)?(sh|bash|zsh|dash|python[0-9.]*|perl|ruby)\b'
+category = "remote_shell_pipe"
+action = "deny"
+
+[[rule]]
+name = "no-base64-shell-pipe"
+pattern = '(base64\s+(-d|--decode)|openssl\s+enc\s+-d)[^|\n]*(\||&&|;)\s*(sudo\s+)?(sh|bash|zsh|dash|python[0-9.]*|perl)\b'
+category = "remote_shell_pipe"
+action = "deny"
+
+[[rule]]
+name = "no-direct-poweroff"
+# Linux direct-reboot binaries. Must NOT match Windows `shutdown /r /t 0`
+# (the sanctioned Windows reboot primitive — classified, not denied): the
+# switch form uses `/`, Linux uses `-`.
+pattern = '(^|&&|;|\|\|?)\s*(shutdown(\s+-\S+|\s*$)|poweroff\b|halt\b)'
+category = "reboot"
+action = "deny"
+
+[[rule]]
+name = "no-user-mgmt"
+pattern = '\b(useradd|adduser|userdel|deluser|usermod|groupadd|groupdel|groupmod|chpasswd|visudo)\b'
+category = "user_mgmt"
+action = "deny"
+
+[[rule]]
+name = "no-passwd-cmd"
+pattern = '(^|&&|;|\|\|?)\s*passwd\b'
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-shadow-read"
+pattern = '/etc/(shadow|gshadow)'
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-ssh-key-access"
+pattern = '(authorized_keys|id_rsa|id_ed25519|id_ecdsa|id_dsa)\b'
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-sudoers"
+pattern = '(/etc/sudoers|sudoers\.d/)'
+category = "user_mgmt"
+action = "deny"
+
+[[rule]]
+name = "no-account-file-write"
+pattern = '(>|>>)[^&|;]*/etc/(passwd|shadow|group|gshadow|sudoers)'
+category = "user_mgmt"
+action = "deny"
+
+# ------------------------------------------------------- Windows-specific denies
+# A Windows agent executes through a POSIX sh (Git for Windows), so native
+# binaries (shutdown, schtasks, net, reg, sc, winget) and PowerShell are all
+# reachable from commands. Deny the same operation classes as the Linux list.
+
+[[rule]]
+name = "no-powershell-iex"
+pattern = '\b(IEX|Invoke-Expression)\b'
+category = "download_exec"
+action = "deny"
+
+[[rule]]
+name = "no-powershell-remote-method"
+pattern = '\bInvoke-(WebRequest|RestMethod|Command|CimMethod|WmiMethod)\b|\b(Enter|New)-PSSession\b'
+category = "remote_or_method_invoke"
+action = "deny"
+
+[[rule]]
+name = "no-windows-credential-tools"
+pattern = '\b(wincred|cmdkey|Get-Credential)\b'
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-registry-write"
+pattern = '\breg\s+(add|delete|import|save)\b'
+category = "system_write"
+action = "deny"
+
+[[rule]]
+name = "no-powershell-exec-policy"
+pattern = '\bSet-ExecutionPolicy\b'
+category = "privilege"
+action = "deny"
+
+[[rule]]
+name = "no-schtasks-mutate"
+pattern = '(?i)\bschtasks\s+\/(create|delete|change|end)\b'
+category = "persistence"
+action = "deny"
+
+[[rule]]
+name = "no-windows-user-mgmt"
+pattern = '(?i)\bnet\s+(user|localgroup|group)\b|\b(Add-LocalGroupMember|New-LocalUser|Remove-LocalUser|Set-LocalUser|Disable-LocalUser)\b'
+category = "user_mgmt"
+action = "deny"
+
+[[rule]]
+name = "no-windows-sam"
+pattern = '(?i)(HKEY_LOCAL_MACHINE\\+SAM|HKLM\\+SAM)\b'
+category = "credential_access"
+action = "deny"
+
+# ------------------------------------------------------------- classification
+# First match wins — order by specificity: reboot, restart, install, query, read-only.
+
+[[rule]]
+name = "classify-systemctl-reboot"
+pattern = '(^|&&|;|\|\|?)\s*(sudo\s+)?systemctl\s+reboot\b'
+category = "reboot"
+action = "classify"
+risk = "reboot"
+
+[[rule]]
+name = "classify-standalone-reboot"
+pattern = '(^|&&|;|\|\|?)\s*(reboot|telinit\s+6|init\s+6)\s*$'
+category = "reboot"
+action = "classify"
+risk = "reboot"
+
+[[rule]]
+name = "classify-windows-reboot-cmdlets"
+pattern = '\b(Restart-Computer|Stop-Computer)\b'
+category = "reboot"
+action = "classify"
+risk = "reboot"
+
+[[rule]]
+name = "classify-windows-shutdown"
+pattern = '\bshutdown\s+/[rs]\b'
+category = "reboot"
+action = "classify"
+risk = "reboot"
+
+[[rule]]
+name = "classify-service-restart"
+pattern = '(^|&&|;|\|\|?)\s*(sudo\s+)?(systemctl\s+(restart|try-restart|reload-or-restart|reload|start|stop|mask|daemon-reload)\b|service\s+\S+\s+(restart|reload|start|stop)\b)'
+category = "service_restart"
+action = "classify"
+risk = "restart"
+
+[[rule]]
+name = "classify-windows-service-restart"
+pattern = '\b(Restart-Service|Start-Service|Stop-Service|Set-Service)\b|\bsc\s+(restart|start|stop|config|pause|failure)\b|\bnet\s+(start|stop)\s+\S'
+category = "service_restart"
+action = "classify"
+risk = "restart"
+
+[[rule]]
+name = "classify-apt-install"
+pattern = '\bapt(-get)?\s+(install|upgrade|dist-upgrade|full-upgrade|remove|purge|autoremove)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-dpkg-install"
+pattern = '\bdpkg\s+(-i|--install|-P|--purge|-r|--remove|--configure)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-dnf-install"
+pattern = '\b(dnf|yum)\s+(install|upgrade|update|remove|erase|autoremove|distro-sync)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-zypper-install"
+pattern = '\bzypper\s+(--non-interactive\s+)?(install|in|update|up|patch|remove|rm|dup)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-apk-install"
+pattern = '\bapk\s+(add|upgrade|del|fix)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-pacman-install"
+pattern = '\bpacman\s+-(S|U|R)'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-snap-install"
+pattern = '\bsnap\s+(install|refresh|remove|revert)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-winget-install"
+pattern = '\bwinget\s+(install|add|import|upgrade|update|uninstall|remove)\b'
+category = "pkg_install"
+action = "classify"
+risk = "install"
+
+[[rule]]
+name = "classify-apt-update"
+pattern = '\bapt(-get)?\s+update\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-apt-query"
+pattern = '\bapt(-cache)?\s+(list|show|search|policy|madison|rdepends|depends|showpkg|stats)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-apt-simulate"
+pattern = '\bapt(-get)?\s+[^&|;]*(-s|--simulate|--dry-run)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-dpkg-query"
+pattern = '\b(dpkg-query|dpkg\s+(-l|--list|-s|--status|-L|--listfiles|-S|--search|--get-selections|--print-\w+))\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-dnf-query"
+pattern = '\b(dnf|yum)\s+(list|info|check-update|repoquery|history|deplist|provides|whatprovides|needs-restarting)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-zypper-query"
+pattern = '\bzypper\s+(list-updates|lu|list-patches|lp|search|se|info|if|patches|patch-check|ps)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-apk-query"
+pattern = '\bapk\s+(info|list|search|policy|version|stats)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-pacman-query"
+pattern = '\bpacman\s+-Q'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-rpm-query"
+pattern = '\brpm\s+-q[a-z]*\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-needrestart"
+pattern = '\b(needrestart(\s+-[a-z]\b)*|needs-restarting)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-debsec-queries"
+pattern = '\b(debsecan|apt-show-versions|arch-audit|vuls\s+report)\b[^&|;]*$'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-winget-query"
+pattern = '\bwinget\s+(list|ls|search|show|find|hash|source)\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+[[rule]]
+name = "classify-windows-update-query"
+pattern = '\bGet-HotFix\b'
+category = "pkg_query"
+action = "classify"
+risk = "pkg_query"
+
+# Windows read-only recon: the powershell/pwsh form must be the segment,
+# flags must be trivial, and the FIRST cmdlet after -Command must be a
+# whitelisted query cmdlet. (This regex engine has no lookaheads, so a
+# mutation later in the script is caught engine-side: policy.rs downgrades
+# any match of this rule to `unknown`/approval when a mutating verb like
+# Remove-/Set-/Restart- appears anywhere in the command. Get-Content/
+# Get-Item are deliberately absent: arbitrary file reads on a Windows host
+# stay in the approval lane.)
+[[rule]]
+name = "classify-reg-query"
+pattern = '\breg\s+query\b'
+category = "recon_readonly"
+action = "classify"
+risk = "read_only"
+
+[[rule]]
+name = "classify-powershell-readonly"
+pattern = "(^|&&|;|\\|\\|?)\\s*(powershell(\\.exe)?|pwsh(\\.exe)?)\\s+(?:-NoProfile\\s+|-NonInteractive\\s+|-ExecutionPolicy\\s+\\S+\\s+)*-Command\\s+[\"'\"]?(Get-CimInstance|Get-WmiObject|Get-CimClass|Get-Service|Get-Command|Get-Process|Get-ChildItem|Test-Path|Get-Volume|Get-Disk|Get-Partition|Get-PnpDevice|Get-NetAdapter|Get-AppxPackage|Get-Package|\\[System\\.Environment\\])"
+category = "recon_readonly"
+action = "classify"
+risk = "read_only"
+
+# Read-only recon: anchored at command position so path arguments elsewhere
+# don't matter; writers and state-changers are deliberately absent.
+[[rule]]
+name = "classify-readonly"
+pattern = '(^|&&|;|\|\|?)\s*(cat|head|tail|ls|stat|file|find|grep|egrep|fgrep|zgrep|wc|sort|uniq|cut|basename|dirname|realpath|readlink|echo|printf|date|hostname|whoami|id|env|printenv|uname|uptime|free|df|du|mount|lsblk|lscpu|lspci|lsusb|ip\s+(addr|link|route|neigh)|ifconfig|ss|netstat|ps|pidof|pgrep|lsof|getent|groups|journalctl|dmesg|systemd-detect-virt|timedatectl|hostnamectl|arch|nproc|vmstat|iostat|lsmod|modinfo|sha[0-9]+sum|md5sum|test|\[|getenforce|sestatus|aa-status|openssl\s+(version|list)|ufw\s+status|iptables\s+-(L|S)\b|nft\s+list|fail2ban-client\s+status|lastlog|last|systemctl\s+(status|is-active|is-enabled|is-failed|list-units|list-unit-files|list-timers|list-dependencies|show|cat)\b)\b'
+category = "recon_readonly"
+action = "classify"
+risk = "read_only"

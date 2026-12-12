@@ -1,0 +1,61 @@
+[Unit]
+Description=AInguard node backup (encrypted CA archive + database dump)
+Documentation=file:/usr/share/doc/ainguard/RUNBOOK.md
+After=postgresql.service
+Wants=postgresql.service
+# Never race the node's own migrations on a cold boot.
+After=ainguard-node.service
+
+[Service]
+Type=oneshot
+# The unit reads the CA private key, so it runs as root by necessity. The
+# script re-checks that the CA key and the destination are root-only.
+User=root
+Group=root
+Nice=10
+IOSchedulingClass=idle
+
+# gpg insists on a writable home directory. ProtectHome=true hides /root, so
+# without this the very first run dies with "Fatal: can't create directory
+# '/root/.gnupg'". A runtime directory is created for us and cleaned up after.
+# Public-key mode (BACKUP_GPG_RECIPIENT) needs the recipient's public key to
+# exist in this keyring.
+RuntimeDirectory=ainguard-backup
+RuntimeDirectoryMode=0700
+Environment=GNUPGHOME=/run/ainguard-backup/gnupg
+
+# Every knob the script takes, with the defaults spelled out. Override by
+# dropping a file in /etc/systemd/system/ainguard-backup.service.d/ rather
+# than editing this unit. If you change BACKUP_DIR, the drop-in must also
+# extend ReadWritePaths below — ProtectSystem=strict makes everything else
+# read-only and the run will fail to create its staging directory.
+Environment=BACKUP_DIR=/var/backups/ainguard
+Environment=BACKUP_CA_DIR=/var/lib/ainguard-node/ca
+Environment=BACKUP_RETENTION_DAYS=30
+Environment=BACKUP_RETENTION_MIN=3
+Environment=BACKUP_PASSPHRASE_FILE=/etc/ainguard-node/backup.passphrase
+# Database DSN: read from this file's `database_url`, or set AINGUARD_DATABASE_URL.
+Environment=BACKUP_NODE_CONFIG=/etc/ainguard-node/node.toml
+Environment=RUST_LOG=warn
+
+ExecStart=/usr/local/bin/ainguard-backup run
+
+# Security hardening (mirrors ainguard-node.service, minus the network bind)
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/ainguard
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+# A dump of a busy fleet can take a while; kill it rather than let a wedged
+# backup hold the destination lock forever.
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

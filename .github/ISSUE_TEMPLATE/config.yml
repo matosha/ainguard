@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/matosha/ainguard/blob/main/SECURITY.md
+    about: Read the private reporting instructions before sharing details. Do not post security reports in public issues.

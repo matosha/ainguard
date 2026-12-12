@@ -1,0 +1,331 @@
+"use strict";
+
+const approvalNotes = new Map();
+const pages = [...document.querySelectorAll('#rail a:not(.wordmark)')];
+for (const page of pages) page.dataset.title = page.textContent.trim();
+const stages = ['Detected', 'Reviewed', 'Remediation pending', 'Verified', 'Resolved'];
+let polling = false, queued = false, lastReport;
+
+function navigate() {
+  const route = location.hash.slice(1);
+  const task = /^task\/([0-9a-f-]{36})$/i.exec(route);
+  const page = pages.find(a => a.hash === '#' + (task ? 'asks' : route)) || pages[0];
+  for (const a of pages) {
+    if (a === page) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  state.tab = page.hash.slice(1);
+  state.taskId = task?.[1];
+  state.currentView = task ? 'task' : ['asks','approvals','history'].includes(state.tab) ? 'main' : state.tab;
+  for (const view of document.querySelectorAll('main > section')) view.classList.toggle('hidden', view.id !== state.currentView + '-view');
+  for (const pane of document.querySelectorAll('.tab-pane')) pane.classList.toggle('active', pane.id === 'tab-' + state.tab);
+  $('#page-title').textContent = task ? 'Task details' : page.dataset.title;
+  document.title = 'AInguard · ' + $('#page-title').textContent;
+  $('#asset-overlay').classList.add('hidden');
+  if (task) $('#run').textContent = 'Loading execution…';
+  window.scrollTo(0,0);
+  refreshAll();
+}
+
+async function refreshAll() {
+  if (polling) { queued = true; return; }
+  polling = true;
+  try {
+    await loadAgents();
+    const work = [loadStatus(), loadApprovals()];
+    switch (state.currentView) {
+      case 'overview': work.push(overview()); break;
+      case 'task': work.push(taskDetail(state.taskId)); break;
+      case 'inventory': work.push(loadProbes().then(loadProbeDetail)); break;
+      case 'procedures': work.push(loadProcedures()); break;
+      case 'health': work.push(health()); break;
+      case 'findings': work.push(loadFindings()); break;
+      case 'main':
+        if (state.tab === 'asks') work.push(loadAsks());
+        if (state.tab === 'history') work.push(loadHistory());
+    }
+    const failed = (await Promise.allSettled(work)).find(r => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (!queued && state.currentView === 'overview') renderOverview();
+    if (!queued && state.currentView === 'health') renderHealth();
+    $('#refresh-error').classList.add('hidden');
+    $('#fresh').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    $('#fresh').textContent = 'Not current';
+    if (e.message !== 'unauthorized') {
+      $('#refresh-error').textContent = 'Refresh failed: ' + e.message;
+      $('#refresh-error').classList.remove('hidden');
+    }
+  } finally {
+    polling = false;
+    if (queued) { queued = false; refreshAll(); }
+  }
+}
+
+function link(label, dest, cls = 'line') {
+  const a = el('a', cls, label);
+  a.href = '#' + dest;
+  return a;
+}
+function line(label, value, dest) {
+  const row = dest ? link('', dest) : el('div','line');
+  row.append(el('span','',label),el('strong','',value));
+  return row;
+}
+function connected() { return state.agents.filter(a => a.connected).length; }
+async function overview() {
+  state.overview = await api('/api/overview');
+}
+function renderOverview() {
+  const online = connected(), total = state.agents.length, pending = state.approvals.length;
+  const {open,critical,resolved,recent} = state.overview;
+  const failures = recent.filter(failureReason).length;
+  const stats = [
+    ['Connected',online + ' / ' + total,'inventory','Fleet inventory'],
+    ['Open findings',open,'findings',critical + ' critical'],
+    ['Resolved',resolved,'findings','Operator recorded'],
+    ['Pending decisions',pending,'approvals','Review approvals']
+  ];
+  $('#metrics').replaceChildren(...stats.map(([name,value,dest,desc]) => {
+    const card = link(name,dest,'metric');
+    card.append(el('strong','',value),el('span','',desc + ' →'));
+    return card;
+  }));
+  $('#tiles').replaceChildren(...state.agents.map(a => {
+    const tile = el('button',a.connected ? 'online' : 'offline',a.connected ? '✓' : '–');
+    tile.title = a.hostname + ' · ' + (a.connected ? 'Connected' : 'Offline');
+    tile.setAttribute('aria-label',tile.title);
+    tile.onclick = () => openAgentDetail(a);
+    return tile;
+  }));
+  $('#legend').textContent = total ? `${online} connected · ${total-online} offline` : 'No agents yet. Enroll your first agent using the node CLI, then review its connection here.';
+  const active = state.agents.filter(a => a.session);
+  $('#sessions').replaceChildren(...active.slice(0,3).map(a => line(a.hostname,a.session.phase,'inventory')));
+  if (active.length > 3) $('#sessions').append(link(active.length + ' active sessions · View fleet →','inventory'));
+  $('#attention').replaceChildren(line('Awaiting approval',pending,'approvals'),line('Offline agents',total-online,'inventory'),line('Failures in last ' + recent.length + ' steps',failures,'history'));
+  $('#feed').replaceChildren(...recent.slice(0,7).map(r => {
+    const row = link('',r.ask_id ? 'task/' + r.ask_id : 'history','event');
+    const time = el('time','',fmtWhen(r.created_at));
+    time.title = new Date(r.created_at).toLocaleString();
+    row.append(time,el('span','chip-status st-' + r.status,r.status.replaceAll('_',' ')),el('span','',r.origin || r.purpose || 'Session instruction'),el('code','',r.hostname));
+    return row;
+  }));
+  if (!recent.length) $('#feed').append(link('No activity yet. View schedules →','procedures'));
+}
+
+async function taskDetail(id) {
+  const ask = await api('/api/asks/' + id);
+  if (state.taskId !== id) return;
+  const box = $('#run');
+  const snapshot = JSON.stringify(ask);
+  if (state.taskSnapshot === snapshot && box.querySelector('progress')) return;
+  state.taskSnapshot = snapshot;
+  const steps = ask.targets.length;
+  const waiting = ask.targets.filter(t => ['pending','approved','dispatched','awaiting_approval'].includes(t.status)).length;
+  const failed = ask.targets.filter(failureReason).length;
+  const bar = el('progress');
+  bar.max = steps || 1;
+  bar.value = steps - waiting;
+  bar.setAttribute('aria-label','Finished steps');
+  box.replaceChildren(el('h2','',`${steps - waiting} of ${steps} steps finished · ${failed} unsuccessful`),bar);
+  renderAskDetailInto(box, ask);
+}
+
+async function health() {
+  [state.outcomes,state.procedures] = await Promise.all([api('/api/outcomes'),api('/api/procedures')]);
+}
+function renderDefaults(s) {
+  const active = state.agents.filter(a => a.status === 'active');
+  const modes = ['monitor', 'passive', 'moderate', 'aggressive'];
+  const counts = modes.map(m => [m,active.filter(a => a.mode === m).length]);
+  const summary = counts.filter(([,n]) => n).map(([mode,n]) => n + ' ' + mode).join(' · ');
+  const processing = s.external_processing ? 'External provider configured' : 'Loopback endpoint configured';
+  $('#mode-summary').textContent = (summary || 'No active agents') + ' · ' + (s.external_processing ? 'External AI' : 'Loopback AI');
+  const r = s.retention;
+  if (!r) return;
+  const retention = days => !r.enabled ? 'Pruning disabled' : days ? days + ' days' : 'No expiry';
+  $('#defaults').replaceChildren(
+    line('Active agent modes', summary || 'None'),
+    line('Concurrent changes', s.max_concurrent_change === 0 ? 'Unlimited' : s.max_concurrent_change),
+    line('AI processing', processing),
+    el('p','',s.external_processing ? 'Provider processing may send host context, tasks and output outside your network.' : 'A loopback endpoint can still forward data. Verify the provider configuration.'),
+    line('Instruction results', retention(r.results_days)),
+    line('Terminal instructions', retention(r.instructions_days)),
+    line('Audit records', retention(r.audit_days)),
+    line('Operator findings', 'No automatic expiry'),
+    el('p','','Deleting an instruction also removes its result. Monitor agents report inventory and connectivity only. Passive mode permits package changes.')
+  );
+}
+function renderHealth() {
+  const enabled = state.procedures.filter(p => p.enabled).length;
+  $('#components').replaceChildren(line('Node API','Responding'),line('Database','Read successful'),line('Planner configuration',state.planner + ' · availability not tested'),line('Enabled schedules',enabled,'procedures'),line('Connected agents',connected() + ' / ' + state.agents.length,'inventory'),line('Change dispatch',state.blastPaused ? 'Paused' : 'Subject to policy'));
+  const days = new Map();
+  for (const r of state.outcomes) {
+    if (!days.has(r.day)) days.set(r.day,[]);
+    days.get(r.day).push(r.total + ' ' + r.status.replaceAll('_',' '));
+  }
+  $('#trend').replaceChildren(...Array.from(days,([day,items]) => line(day,items.join(' · '))));
+  if (!days.size) $('#trend').textContent = 'No instruction records in this period.';
+  lastReport = {asOf:new Date().toISOString(),connected:connected(),agents:state.agents.length,enabledSchedules:enabled,paused:state.blastPaused,outcomes:state.outcomes};
+}
+$('#report').onclick = () => {
+  if (!lastReport) return;
+  const a = el('a');
+  a.download = 'ainguard-report.json';
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(lastReport,null,2)],{type:'application/json'}));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1000);
+};
+
+async function loadFindings() {
+  const findings = await api('/api/findings');
+  const snapshot = JSON.stringify([findings,state.agents.map(a => [a.id,a.hostname,a.latest_findings])]);
+  if (snapshot === state.findingsSnapshot) return;
+  state.findingsSnapshot = snapshot;
+  state.findings = findings;
+  const summaries = state.agents.filter(a => a.latest_findings);
+  const expanded = new Set(Array.from(document.querySelectorAll('#summaries details[open]'), d => d.dataset.agent));
+  $('#summaries').replaceChildren(...summaries.map(a => {
+    const section = el('details');
+    section.dataset.agent = a.id;
+    section.open = expanded.has(a.id);
+    section.append(el('summary','',a.hostname + ' · ' + a.id.slice(0,8)),el('p','',a.latest_findings));
+    return section;
+  }));
+  if (!summaries.length) $('#summaries').textContent = 'No planner summaries recorded.';
+  renderFindings();
+}
+async function saveFinding(path,body) {
+  await api('/api/findings' + path,{method:'POST',body:JSON.stringify(body)});
+  refreshAll();
+}
+$('#record').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  e.submitter.disabled = true;
+  try {
+    await saveFinding('',{title:$('#issue').value,severity:$('#severity').value,evidence:$('#evidence').value});
+    form.reset();
+  } catch (err) { toast(err.message,'bad'); }
+  finally { e.submitter.disabled = false; }
+};
+function renderFindings() {
+  const q = $('#find-search').value.toLowerCase();
+  const rows = (state.findings || []).filter(f => (f.stage < 4 || $('#include-resolved').checked) && [f.title,f.evidence,f.severity,stages[f.stage]].join(' ').toLowerCase().includes(q));
+  $('#issues').replaceChildren(...rows.map(f => {
+    const card = el('article');
+    card.append(line(f.severity + ' · ' + f.title,stages[f.stage]),el('p','',f.evidence),el('small','',new Date(f.created_at).toLocaleString()));
+    f.notes.forEach((n,i) => card.append(el('p','',stages[i+1] + ' · ' + n)));
+    if (f.stage < 4) {
+      const next = el('button','btn','Move to ' + stages[f.stage+1]);
+      next.onclick = async () => {
+        const note = window.prompt('Record evidence for ' + stages[f.stage+1] + ' (required)');
+        if (note === null) return;
+        try { await saveFinding('/' + f.id,{stage:f.stage,note}); }
+        catch (err) { toast(err.message,'bad'); }
+      };
+      card.append(next);
+    }
+    return card;
+  }));
+  if (!rows.length) $('#issues').textContent = 'No matching findings.';
+}
+$('#find-search').oninput = $('#include-resolved').onchange = renderFindings;
+
+$('#compose').onsubmit = e => {
+  e.preventDefault();
+  openAskModal();
+  $('#ask-input').value = $('#prompt').value;
+};
+$('#suggestions').onclick = e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  $('#prompt').value = e.target.textContent;
+  $('#prompt').focus();
+};
+$('#task-filter').oninput = e => { state.askFilter = e.target.value.toLowerCase().trim(); renderAsks(); };
+$('#connection').onchange = renderInventory;
+const groups = new Map(JSON.parse(localStorage.getItem('ainguard.groups') || '[]'));
+function groupOptions() {
+  $('#groups').replaceChildren(new Option('Saved selections',''),...Array.from(groups.keys(),name => new Option(name,name)));
+  localStorage.setItem('ainguard.groups',JSON.stringify([...groups]));
+}
+groupOptions();
+$('#save-group').onclick = () => {
+  if (!state.selectedTargets.size) return toast('Select at least one agent first.');
+  const name = window.prompt('Name this selection')?.trim();
+  if (!name || (groups.has(name) && !window.confirm('Replace existing selection?'))) return;
+  groups.set(name,[...state.selectedTargets]);
+  groupOptions();
+  $('#groups').value = name;
+};
+$('#groups').onchange = e => {
+  const ids = groups.get(e.target.value);
+  if (!ids) return;
+  if (ids.some(id => !eligibleAgent(agentById(id)))) {
+    e.target.value = '';
+    return toast('Some saved agents are unavailable. Current selection unchanged.','bad');
+  }
+  state.selectedTargets = new Set(ids);
+  renderInventory();
+};
+$('#reset-groups').onclick = () => { if (window.confirm('Remove all browser-saved selections?')) { groups.clear(); groupOptions(); } };
+$('#compact').checked = localStorage.getItem('ainguard.compact') === 'true';
+$('#compact').onchange = () => {
+  document.body.classList.toggle('compact',$('#compact').checked);
+  localStorage.setItem('ainguard.compact',$('#compact').checked);
+};
+$('#compact').onchange();
+
+function readSchedule() {
+  const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)$/.exec($('#proc-cron').value.trim());
+  const simple = m && +m[1] < 60 && +m[2] < 24;
+  $('#frequency').value = simple ? (m[3] === '*' ? 'Daily' : 'Weekdays') : 'Custom';
+  $('#clock').disabled = !simple;
+  $('#preview').textContent = '';
+  if (!simple) return;
+  $('#clock').value = m[2].padStart(2,'0') + ':' + m[1].padStart(2,'0');
+  const next = new Date();
+  next.setUTCHours(+m[2],+m[1],0,0);
+  while (next <= Date.now() || (m[3] !== '*' && [0,6].includes(next.getUTCDay()))) next.setUTCDate(next.getUTCDate()+1);
+  $('#preview').textContent = 'Next: ' + next.toUTCString();
+}
+$('#proc-cron').oninput = readSchedule;
+$('#frequency').onchange = $('#clock').onchange = () => {
+  const frequency = $('#frequency').value;
+  $('#clock').disabled = frequency === 'Custom';
+  if ($('#clock').disabled) { $('#preview').textContent = ''; return $('#proc-cron').focus(); }
+  const [hour,min] = ($('#clock').value || '02:00').split(':');
+  $('#proc-cron').value = `${+min} ${+hour} * * ${frequency === 'Daily' ? '*' : '1-5'}`;
+  readSchedule();
+};
+function filterPages() {
+  const matches = pages.filter(a => a.textContent.toLowerCase().includes($('#jump-search').value.toLowerCase()));
+  $('#destinations').replaceChildren(...matches.map(a => link(a.textContent,a.hash.slice(1))));
+}
+$('#jump').onclick = () => {
+  $('#jump-search').value = '';
+  filterPages();
+  $('#palette').showModal();
+  $('#jump-search').focus();
+};
+$('#jump-search').oninput = filterPages;
+$('#jump-search').onkeydown = e => { if (e.key === 'Enter') $('#destinations a')?.click(); };
+$('#destinations').onclick = () => $('#palette').close();
+document.addEventListener('keydown',e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (!$('.overlay:not(.hidden),.ask-modal-overlay:not(.hidden)')) $('#jump').click();
+  }
+});
+// Keep filter choices per browser tab. Never persist task text or evidence here.
+for (const id of ['connection','history-failures','include-resolved']) {
+  const input = $('#' + id);
+  const key = 'ainguard.filter.' + id;
+  const checked = input.type === 'checkbox';
+  if (checked) input.checked = sessionStorage.getItem(key) === 'true';
+  else input.value = sessionStorage.getItem(key) || '';
+  input.addEventListener('change', () => sessionStorage.setItem(key,checked ? input.checked : input.value));
+}
+window.addEventListener('hashchange',navigate);
+navigate();
+setInterval(() => { if (!document.hidden && !polling && $('#token-overlay').classList.contains('hidden')) refreshAll(); },5000);

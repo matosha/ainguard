@@ -1,0 +1,5 @@
+[toolchain]
+# Edition 2024 workspace; keep the local lint and formatting tools available.
+channel = "stable"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

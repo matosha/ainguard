@@ -1,0 +1,57 @@
+[Unit]
+Description=AInguard autonomous patch management agent
+After=network.target network-online.target
+Wants=network-online.target
+
+# ---------------------------------------------------------------------------
+# Threat model — read this before adding hardening directives.
+#
+# This unit runs the agent as root on purpose: it patches the system, so it
+# has to write /usr, /etc, the package database and the initramfs. Its input
+# is not trusted: commands come from the node, which gets them from an LLM
+# planner — an untrusted input source whose output this unit then executes as
+# root. The containment that matters here is therefore:
+#
+#   1. Process tree — KillMode=control-group. With KillMode=process, any stop,
+#      restart or timeout killed only the agent itself and orphaned whatever it
+#      had spawned: an apt-get or systemctl still running as root, with nobody
+#      left to read its result and report it. Restart=always makes restarts
+#      routine, so that was an every-day occurrence, not an edge case. (A
+#      command that exceeds its own timeout is killed by its process group in
+#      executor.rs; this directive covers the case where the agent dies
+#      without reaching that code.)
+#   2. Resources — the Task/Memory/CPU limits in ainguard-agent.slice, which
+#      this unit runs inside. A runaway or looping command consumes its slice
+#      and dies there, instead of taking the host down with it.
+#
+# Deliberately NOT used: ProtectSystem=, ProtectHome=, PrivateTmp=,
+# ReadWritePaths=. They read as hardening but here they are the opposite. They
+# cannot be honoured — the agent must modify the very paths they would protect
+# — so they would be turned off one by one until nothing remained, or worse,
+# left on and worked around, offering the illusion of confinement against an
+# attacker who already runs commands as root and can remount. A false sense of
+# confinement is more dangerous than an honest absence of it: the real
+# defenses are the node's triage, the agent-local policy allow-list, and the
+# process-tree and resource bounds above.
+# ---------------------------------------------------------------------------
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/var/lib/ainguard-agent
+ExecStart=/usr/local/bin/ainguard-agent run --dir /etc/ainguard-agent
+Restart=always
+RestartSec=10s
+Environment=RUST_LOG=info,ainguard_agent=debug
+
+# Resource limits & recovery
+# control-group (not process): kill the whole tree, grandchildren included —
+# see the threat model above. Every process the agent spawns stays in this
+# unit's cgroup, so the slice's limits apply to it as well.
+Slice=ainguard-agent.slice
+KillMode=control-group
+TimeoutStopSec=60s
+
+[Install]
+WantedBy=multi-user.target

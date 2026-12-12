@@ -1,0 +1,58 @@
+# The agent's config.toml — a GENERATED file, shown here for reference only.
+#
+# You do not write this file and you should not hand-edit it. `ainguard-agent
+# enroll` creates it (mode 0600) in the agent's state directory, which is
+# /etc/ainguard-agent unless you passed --dir. The agent reads it as
+# <state-dir>/config.toml — this file in config/ is documentation, not a
+# template that gets copied anywhere.
+#
+# It is generated rather than authored because most of it is not yours to
+# choose. `agent_id`, `mode` and the two URLs come from the node during
+# enrollment, and `ca_pin_sha256` is the trust anchor the whole mTLS connection
+# is pinned to: editing it by hand does not reconfigure the agent, it simply
+# makes every subsequent connection fail.
+#
+# To change an agent's mode, use `ainguard-node agents set-mode` on the node — the
+# node is authoritative and every check-in response carries the current value.
+# The copy here is a diagnostic snapshot only.
+#
+# The state directory this file lives in also holds, all written by `enroll`:
+#
+#   agent.key    0600  ECDSA P-256 private key (PKCS#8 PEM)
+#   agent.crt    0644  node-signed client certificate
+#   ca.crt       0644  node CA certificate — the mTLS trust anchor
+#   state.json   0600  runtime state (see crates/agent/src/state.rs)
+#
+# Re-enrolling over an existing identity is refused; delete the directory first
+# if you truly mean to, and note the old identity stays on the node until you
+# revoke it.
+
+# Base URL of the node's mTLS agent API (no path). Derived from the enroll URL.
+node_url = "https://node.example.com:8443"
+
+# The enrollment URL that was used (server-TLS, usually port 8444). Kept for
+# diagnostics — enrollment never happens twice.
+enroll_url = "https://node.example.com:8444"
+
+# Node-assigned identity. Absent until enrollment succeeds.
+agent_id = "00000000-0000-0000-0000-000000000000"
+
+# Mode assigned at enrollment: monitor (default) | passive | moderate | aggressive.
+mode = "monitor"
+
+# Idle polling interval, advertised by the node at enrollment.
+poll_interval_secs = 300
+
+# Hash of the compiled-in policy ruleset at enrollment time. `ainguard-agent status`
+# shows this next to the node-reported hash from state.json, so a fleet running
+# a stale ruleset is visible rather than silent.
+policy_hash = "0000000000000000"
+
+# `sha256:<hex>` pin of the node CA certificate.
+ca_pin_sha256 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+# Enrollment timestamp. This drives renewal: the agent crate has no x509 parser,
+# so rather than reading not_after out of agent.crt it renews once
+# `now > enrolled_at + 300 days`. Node-issued certificates are valid for 365
+# days, which leaves about 65 days of margin.
+enrolled_at = "2026-09-10T00:00:00Z"

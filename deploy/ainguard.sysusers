@@ -1,0 +1,19 @@
+# AInguard system user.
+#
+# Install as /usr/lib/sysusers.d/ainguard.conf, then run `systemd-sysusers`; or
+# create the account by hand with the equivalent `useradd --system`.
+#
+# Every unit in this directory that names User=ainguard assumes this account
+# exists, and until now nothing in the repository created it — an install
+# following only the shipped files reached `systemctl start` and failed there,
+# with an error about the user rather than about the missing step.
+#
+# The node is the only service that drops privilege to this account. The agent
+# runs as root on purpose and the backup job runs as root because it reads the
+# CA private key; see deploy/ainguard-agent.service for that argument.
+#
+# `-` lets the system allocate the uid. Hardcoding a number invites a collision
+# with a package that already claimed it, and nothing here cares what the uid
+# turns out to be.
+
+u ainguard - "AInguard patch-management node" /var/lib/ainguard-node /usr/sbin/nologin

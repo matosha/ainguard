@@ -1,0 +1,45 @@
+[package]
+name = "ainguard-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ainguard-node"
+path = "src/main.rs"
+
+[dependencies]
+ainguard-common = { path = "../common" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+tokio-rustls = "0.26"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "timeout", "limit"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "migrate", "json", "macros"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
+time = "0.3"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.11"
+data-encoding = "2"
+rand = "0.10"
+regex = "1"
+# Use platform trust for hosted planner endpoints and the installed AWS-LC provider.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+pem = "4"
+rust-embed = "8"
+
+[dev-dependencies]
+assert_cmd = "2"

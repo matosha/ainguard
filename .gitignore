@@ -1,0 +1,77 @@
+# ---------------------------------------------------------------- build output
+target/
+**/*.rs.bk
+*.exe
+*.pdb
+*.msi
+*.dll
+*.rlib
+*.rmeta
+*.o
+*.obj
+*.bak
+*.zip
+
+# --------------------------------------------------------------- CA material
+# The CA private key and the certs it issues are per-host state: they live in
+# the node's ca_dir (/var/lib/ainguard-node/ca in production) and must never be
+# committed — a leaked ca.key is a fleet-wide compromise.
+ca.key
+ca.crt
+server.key
+server.crt
+agent.key
+agent.crt
+*.key
+*.pem
+*.pfx
+*.p12
+*.csr
+ca/
+**/ca/
+
+# ------------------------------------------------------------ backup artifacts
+# Written by deploy/backup.sh: the encrypted CA archive, the pg_dump, and the
+# staging/ directories a run uses while it is still unverified.
+*.tar.gz.gpg
+*.dump
+backups/
+**/backups/
+**/.staging.*
+# The gpg passphrase for the backup archive is secret material, not config.
+*.passphrase
+
+# --------------------------------------------------------- local runtime state
+# Per-host state a local run leaves behind, plus the logs and pid files.
+#
+#   node.toml    the node's configuration (template: config/node.example.toml)
+#   config.toml  the agent's *generated* state file — `ainguard-agent enroll`
+#                writes it beside agent.key, and it carries the enrollment-time
+#                CA pin and the node URLs. That makes it identity material
+#                rather than a template, so it is never committed; the agent's
+#                documented shape lives at config/agent.example.toml.
+node.toml
+agent.toml
+config.toml
+*.local.toml
+.env
+.env.*
+!.env.example
+*.pid
+*.log
+# Per-host runtime dirs: enrolled agent identity (agent.key/agent.crt plus the
+# generated state config) and node state (CA material, etc.) live here on a
+# local bring-up.
+agent-data/
+node-data/
+
+# --------------------------------------------------------------------- tooling
+.DS_Store
+.idea/
+.vscode/
+*.swp
+/.agents/
+/skills-lock.json
+/intro/
+/brag-output*/
+.hyperframes/

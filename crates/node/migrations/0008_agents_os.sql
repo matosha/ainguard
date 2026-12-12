@@ -1,0 +1,12 @@
+-- Ground truth for which operating system the asset actually runs.
+--
+-- Until now the node only had the LLM's word about the host's OS: the model
+-- fills the context frame, and its system prompt assumes a Linux asset, so a
+-- Windows host reliably got Linux commands (/etc/os-release, apt-get, ...).
+-- The agent now reports its own OS type (std::env::consts::OS) at enroll;
+-- this column stores it where the planner prompt can read it.
+--
+-- '' for agents enrolled before this column existed. Checkin backfills it
+-- from the next report of an agent new enough to send it, so no re-enroll is
+-- required for an existing fleet.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS os text NOT NULL DEFAULT '';

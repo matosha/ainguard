@@ -1,0 +1,46 @@
+# Directories AInguard expects to exist.
+#
+# Install as /usr/lib/tmpfiles.d/ainguard.conf and run `systemd-tmpfiles --create`,
+# or create the same paths by hand with `install -d`. Nothing here is exotic,
+# but each path is load-bearing: a missing one fails a unit at *start* rather
+# than at install, which is a worse time to find out.
+#
+#   /etc/ainguard-node     node configuration: node.toml, policy.toml, prompts/,
+#                       and backup.passphrase. 0750 because the passphrase
+#                       that decrypts every CA backup lives here — and group
+#                       `ainguard`, not `root`, because ainguard-node.service runs as
+#                       the service account and has to traverse this directory
+#                       to read its own config. Root-owned 0750 would lock the
+#                       node out of /etc/ainguard-node/node.toml at startup.
+#                       /etc itself stays read-only to the service: systemd's
+#                       ProtectSystem=strict makes it so regardless.
+#
+#
+#   /etc/ainguard-agent    agent state: agent.key, agent.crt, ca.crt, config.toml,
+#                       state.json. 0700 and root-owned, because the agent's
+#                       private key and its pinned CA fingerprint are in here.
+#                       This is the --dir the agent unit passes.
+#
+#   /var/lib/ainguard-node node state and the CA it issues from. Owned by the
+#                       service account because the node writes here, and it is
+#                       the single ReadWritePaths entry under ProtectSystem=strict.
+#
+#   /var/lib/ainguard-agent  agent working directory. The agent runs as root, so
+#                       this one is root-owned too.
+#
+#   /var/backups/ainguard  backup destination. deploy/backup.sh refuses outright to
+#                       write into a world-accessible directory, so the mode
+#                       here is deliberate rather than incidental.
+#
+# The CA directory itself (/var/lib/ainguard-node/ca) is deliberately NOT listed.
+# `ca init` creates it with the private key's own modes; pre-creating it here
+# with a different mode would only invite the two to disagree.
+#
+# /run/ainguard-backup is also absent on purpose — ainguard-backup.service declares it
+# as RuntimeDirectory, so systemd creates and removes it around each run.
+
+d /etc/ainguard-node      0750 root  ainguard -
+d /etc/ainguard-agent     0700 root  root  -
+d /var/lib/ainguard-node  0750 ainguard ainguard -
+d /var/lib/ainguard-agent 0750 root  root  -
+d /var/backups/ainguard   0750 root  root  -
