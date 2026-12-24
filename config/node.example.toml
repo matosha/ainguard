@@ -133,3 +133,15 @@ max_prompt_chars = 12000         # prompt char budget (approximates ctx size)
 max_turns = 60                   # planner turns per session before it stalls
 max_rejections = 3               # policy/parse rejections per session before stall
 window_turns = 12                # newest turns rendered in full-ish
+
+# Optional additional profile for Settings > AI provider. The [llm] section
+# is always called "default". Extra profiles do not inherit its endpoint or key.
+# Use the root URL, without /v1. Restart the node to change this allowlist.
+# [llm_profiles.local_secondary]
+# provider = "llama"
+# base_url = "http://127.0.0.1:11434"
+# model = "your-model-id"
+# cache_prompt = false
+#
+# External profiles also require explicit allow_external_processing = true
+# under BOTH [llm] and the individual profile, plus console confirmation.

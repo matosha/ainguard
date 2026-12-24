@@ -39,7 +39,7 @@ jobs:
           --health-cmd "pg_isready -U ainguard_ci -d ainguard_ci"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check formatting and frontend syntax
@@ -47,6 +47,9 @@ jobs:
           cargo fmt --all -- --check
           node --check crates/node/web/app.js
           node --check crates/node/web/console.js
+          node --check crates/node/web/provider.js
+          node --check crates/node/web/monitoring.js
+          node --check crates/node/web/profile.js
           bash -n deploy/backup.sh
       - name: Check documentation and dependency notices
         run: python3 .github/scripts/check_repository.py
@@ -72,7 +75,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build workspace

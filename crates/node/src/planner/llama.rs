@@ -3,8 +3,9 @@
 //! When the LLM is down, planning pauses (agents keep receiving Idle) and
 //! resumes automatically; the breaker backs off 1min → 15min.
 
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use super::backend::Breaker;
+use crate::traffic::AI;
+use std::time::Duration;
 
 pub struct LlamaClient {
     http: reqwest::Client,
@@ -15,12 +16,7 @@ pub struct LlamaClient {
     model: String,
     temperature: f32,
     max_tokens: u32,
-    breaker: Mutex<Breaker>,
-}
-
-struct Breaker {
-    failures: u32,
-    open_until: Option<Instant>,
+    pub(super) breaker: Breaker,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +63,8 @@ struct Message<'a> {
 
 #[derive(serde::Deserialize)]
 struct ChatResponse {
+    #[serde(default)]
+    usage: serde_json::Value,
     choices: Vec<Choice>,
 }
 
@@ -80,10 +78,20 @@ struct MessageOut {
     content: String,
 }
 
+pub fn provider_http(config: &crate::config::LlmConfig, timeout: u64) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(timeout));
+    if config.external_processing() {
+        builder
+    } else {
+        builder.no_proxy()
+    }
+}
+
 impl LlamaClient {
     pub fn new(config: &crate::config::LlmConfig) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(config.timeout_secs))
+        let http = provider_http(config, config.timeout_secs)
             .build()
             .expect("reqwest client build");
         Self {
@@ -95,26 +103,26 @@ impl LlamaClient {
             model: config.model.clone(),
             temperature: config.temperature,
             max_tokens: config.max_tokens,
-            breaker: Mutex::new(Breaker {
-                failures: 0,
-                open_until: None,
-            }),
+            breaker: Breaker::new(),
         }
     }
 
     pub async fn chat(&self, system: &str, user: &str) -> Result<String, LlamaError> {
-        {
-            let b = self.breaker.lock().unwrap();
-            if let Some(until) = b.open_until
-                && Instant::now() < until
-            {
-                return Err(LlamaError::Unavailable(format!(
-                    "circuit open for {}s more",
-                    (until - Instant::now()).as_secs()
-                )));
-            }
+        if let Err(secs) = self.breaker.check() {
+            return Err(LlamaError::Unavailable(format!(
+                "circuit open for {secs}s more"
+            )));
         }
+        let result = self.invoke(system, user).await;
+        if result.is_ok() {
+            self.breaker.record_success();
+        } else {
+            self.breaker.record_failure();
+        }
+        result
+    }
 
+    pub(super) async fn invoke(&self, system: &str, user: &str) -> Result<String, LlamaError> {
         let req = ChatRequest {
             model: &self.model,
             messages: vec![
@@ -144,58 +152,57 @@ impl LlamaClient {
         if let Some(key) = &self.api_key {
             builder = builder.bearer_auth(key);
         }
-        let outcome = builder.json(&req).send().await;
-
-        let resp = match outcome {
-            Ok(r) => r,
-            Err(e) => {
-                self.record_failure();
-                return Err(LlamaError::Unavailable(e.to_string()));
+        let body = serde_json::to_vec(&req)
+            .map_err(|_| LlamaError::BadResponse("invalid request".into()))?;
+        let size = body.len();
+        let mut resp = builder
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        AI.sent(size);
+        let status = resp.status();
+        let mut data = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(transport_error)? {
+            AI.received(chunk.len());
+            if data.len() + chunk.len() > 16 * 1024 * 1024 {
+                return Err(LlamaError::BadResponse("response too large".into()));
             }
-        };
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            self.record_failure();
-            return Err(LlamaError::Unavailable(format!("HTTP {status}: {body}")));
+            data.extend_from_slice(&chunk);
         }
-
-        let parsed: ChatResponse = match resp.json().await {
-            Ok(p) => p,
-            Err(e) => {
-                self.record_failure();
-                return Err(LlamaError::BadResponse(e.to_string()));
-            }
-        };
-
-        self.record_success();
-
+        if !status.is_success() {
+            let reason = match status.as_u16() {
+                401 | 403 => "authentication or permission denied",
+                404 => "check endpoint and model",
+                429 => "rate limited",
+                _ => "request rejected",
+            };
+            return Err(LlamaError::Unavailable(format!(
+                "HTTP {}: {reason}",
+                status.as_u16()
+            )));
+        }
+        let parsed: ChatResponse = serde_json::from_slice(&data)
+            .map_err(|_| LlamaError::BadResponse("invalid chat response".into()))?;
+        crate::monitoring::tokens(&parsed.usage);
         parsed
             .choices
             .into_iter()
             .next()
             .map(|c| c.message.content)
-            .ok_or_else(|| LlamaError::BadResponse("no choices in response".into()))
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| LlamaError::BadResponse("empty response".into()))
     }
+}
 
-    fn record_failure(&self) {
-        let mut b = self.breaker.lock().unwrap();
-        b.failures = b.failures.saturating_add(1);
-        let backoff = Duration::from_secs(60)
-            .saturating_mul(1u32 << b.failures.min(4))
-            .min(Duration::from_secs(15 * 60));
-        b.open_until = Some(Instant::now() + backoff);
-        tracing::warn!(
-            failures = b.failures,
-            backoff_secs = backoff.as_secs(),
-            "llm circuit breaker backing off"
-        );
-    }
-
-    fn record_success(&self) {
-        let mut b = self.breaker.lock().unwrap();
-        b.failures = 0;
-        b.open_until = None;
-    }
+fn transport_error(e: reqwest::Error) -> LlamaError {
+    let reason = if e.is_timeout() {
+        "timed out"
+    } else if e.is_connect() {
+        "connection failed"
+    } else {
+        "transport error"
+    };
+    LlamaError::Unavailable(reason.into())
 }

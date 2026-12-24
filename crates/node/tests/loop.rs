@@ -206,6 +206,13 @@ fn checkin_request(boot_id: &str) -> CheckinRequest {
         hostname: "itest-host".into(),
         boot_id: boot_id.into(),
         uptime_secs: 42,
+        agent_uptime_secs: Some(12),
+        system_profile: Some(ainguard_common::protocol::SystemProfile {
+            architecture: "test-arch".into(),
+            memory_bytes: Some(1024),
+            available_memory_bytes: Some(256),
+            ..Default::default()
+        }),
         pkg_manager: None,
         container: None,
         agent_version: "itest".into(),
@@ -380,6 +387,25 @@ async fn enroll_checkin_dispatch_result_round_trip() {
         ),
         "a newly enrolled agent must be idle, got: {body}"
     );
+
+    // Process uptime must not be confused with the reported host uptime (42).
+    let pool = sqlx::PgPool::connect(&fx.dsn).await.unwrap();
+    let uptime: Option<i64> =
+        sqlx::query_scalar("SELECT agent_uptime_secs FROM agents WHERE id=$1")
+            .bind(agent_id.0)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(uptime, Some(12));
+    let snapshot: (i64, String) = sqlx::query_as(
+        "SELECT host_uptime_secs,system_profile->>'architecture' FROM agents WHERE id=$1",
+    )
+    .bind(agent_id.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(snapshot, (42, "test-arch".into()));
+    pool.close().await;
 
     // --- 4. operator enqueues a command (LLM-free path) --------------------
     let r = run(node_cmd(&fx.config).args([

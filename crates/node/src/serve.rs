@@ -56,6 +56,9 @@ pub async fn run(state: AppState) -> Result<()> {
         r = agent_fut => r?,
         r = enroll_fut => r?,
         r = web_fut => r?,
+        _ = crate::traffic::sample() => unreachable!(),
+        _ = crate::monitoring::persist(&state.pool) => unreachable!(),
+        _ = crate::resources::sample() => unreachable!(),
         _ = tokio::signal::ctrl_c() => {
             info!("shutdown requested");
             let _ = shutdown_tx.send(true);
@@ -90,7 +93,7 @@ async fn serve_web(
     // token, and the loopback binding is the boundary that protects them.
     let app = crate::api::web_router(state.clone()).merge(crate::health::router(state));
 
-    axum::serve(listener, app)
+    axum::serve(crate::traffic::Console(listener), app)
         .with_graceful_shutdown(async move {
             let _ = shutdown.changed().await;
         })
@@ -135,6 +138,8 @@ async fn handle_conn(
     acceptor: TlsAcceptor,
     router: axum::Router,
 ) -> Result<()> {
+    let attribution = crate::traffic::Attribution::default();
+    let stream = crate::traffic::Metered(stream, &crate::traffic::FLEET, Some(attribution.clone()));
     let tls = acceptor.accept(stream).await.context("tls handshake")?;
     let peer_certs: Option<Vec<rustls::pki_types::CertificateDer<'static>>> =
         tls.get_ref().1.peer_certificates().map(|c| c.to_vec());
@@ -142,6 +147,7 @@ async fn handle_conn(
     let svc = tower::service_fn(move |mut req: Request<Incoming>| {
         if let Some(certs) = &peer_certs {
             req.extensions_mut().insert(PeerCerts(certs.clone()));
+            req.extensions_mut().insert(attribution.clone());
         }
         req.extensions_mut().insert(PeerAddr(peer));
         let (parts, body) = req.into_parts();

@@ -1,6 +1,38 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Migration `0011_console.sql` adds `console_findings`. Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. For v0.2.0-alpha, apply all 14 migrations, including provider settings, monitoring and asset profiles. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+
+## Asset profiles
+
+Choose **Fleet → Details** or a connectivity tile on Overview. Summary shows the last observed system and agent uptime, certificate expiry, enrollment, per-agent traffic from the node’s perspective and instruction counts. Activity shows up to 25 audit events; Commands loads up to 40 entries only when selected. Planner context is a separate, unverified assessment. Viewing an asset does not create remote work or contact an AI service.
+
+Apply migration `0014_asset_profiles.sql` before using updated agents. To enable extended hardware reporting, create an empty file named `system-profile.enabled` in the enrolled agent's private state directory (the directory passed to `run --dir`) and restart that agent. To disable, remove the file and restart. The next accepted check-in without the profile clears the stored snapshot. Do not edit the generated enrollment configuration. This option is independent of task permissions and can be used in Monitor mode.
+
+The updated agent reads local OS version, architecture, processor name, available logical CPU count, physical memory, the system volume (Windows directory volume or Linux root filesystem) and a reboot hint where available. Hardware identification refreshes on restart; available capacity refreshes at check-in. Windows Update and Debian-family reboot markers are not definitive reboot checks. Unsupported measurements display as not reported. Capacity uses GiB; storage available to the agent may be quota-limited. Agent-reported facts are not attestation.
+
+## Node traffic and AI diagnostics
+
+**Overview** shows inbound and outbound traffic from the node’s perspective. **Node health** breaks it down by agents and enrollment, console, and OpenAI-compatible provider. Totals start at zero on node restart. The node samples every five seconds even with the browser closed, dividing the byte deltas by actual elapsed time. The visible console refreshes every five seconds. MB means 1,000,000 bytes, not megabits. The first interval shows a collection message rather than a false zero.
+
+These are application measurements, not an operating-system bandwidth or billing report. Listener counters measure TCP payloads, including agent TLS handshakes, browser assets, local polling, and health requests. AI HTTP counters measure chat request bodies when response headers arrive and response body chunks read during inference or model discovery. A request that times out before response headers can be undercounted. Database connections, CLI subprocess traffic, AI HTTP headers and transport overhead, and IP/TCP headers are excluded. Node health’s JSON export includes the sampled byte totals and bytes per second.
+
+**Settings → AI provider → Test active model** sends one fixed JSON prompt to the saved provider. It does not submit a maintenance task, send fleet data, or reset the planner retry timer. External tests require confirmation and can consume provider quota. Settings and Node health show the last test and real inference separately, with latency, timestamps and any cooldown. These are observations, not continuous connectivity probes. Changing the active settings or restarting the node clears those observations.
+
+### Monitoring history and resources
+
+Migration `0013_monitoring.sql` stores aggregate traffic by minute and the most recently reported agent process uptime. The node records five-second byte deltas against the current UTC minute and removes buckets older than 35 days. **Today** and **This month** use UTC boundaries. The chart displays transferred MB in 1-minute, 15-minute, 2-hour or 12-hour intervals over 1 hour, 24 hours, 7 days or 30 days respectively. Hover, tap or use the arrow keys to inspect intervals. Missing measurements are not zeroes. The latest interval is partial; an abrupt stop can lose the last unsampled bytes. History starts when you install the update and survives restarts.
+
+Per-agent traffic is tied to authenticated mTLS connections, including their handshake, not to IP addresses. These totals and AI counters reset on node restart. Agent uptime is process lifetime as of the last check-in, not host uptime. Older agents may not report it. Inference counts include manual tests and failed attempts, not model discovery or skipped cooldowns. Average duration is wall time for completed attempts. Providers may omit token usage; partial reports are not billing figures.
+
+Node CPU uses the process share of available logical CPU capacity. RAM is the node working set (Windows) or resident set (Linux). GPU counters reflect the whole host, not just AI inference: Windows shows the busiest reported process-engine instance and summed adapter dedicated usage. Linux uses supported DRM device busy/VRAM counters. Missing counters show as unavailable. The node samples PostgreSQL database size approximately every minute; the 24-hour change requires a sample near that baseline. The JSON report includes the selected traffic history and aggregate usage, but omits individual agent monitoring records.
+
+## AI provider settings
+
+Migration `0012_provider_settings.sql` adds one revisioned settings row. Back up the database before upgrading the node. In **Settings → AI provider**, choose an approved profile and enter a model ID or use **List models**. Listing sends a GET to the configured OpenAI-compatible server's `/v1/models` endpoint using that profile's credentials, without prompts or fleet data. It does not test chat completion. Manual entry works even if listing is unavailable. Claude CLI profiles use their node-side sign-in and allow a blank model for the CLI default.
+
+**Save and apply** affects subsequent calls, including those in existing sessions. In-flight calls finish with their original provider. Saved model, timeout and generation options override the selected profile's defaults across restarts; **Reload** discards edits, while **Restore node defaults** clears the override. The node records a profile-change audit event. The console does not store credentials in the preferences table or expose them to the browser.
+
+The default profile is `[llm]` (including its environment overrides). Add optional named profiles in the [node configuration](../config/node.example.toml), then restart the node. Profiles are independent: configure each endpoint and credential separately. Keep the API root free of credentials, query parameters and the trailing `/v1`. Redirects are not followed. Additional external profiles require explicit permission in both `[llm]` and the named profile, plus console confirmation. Removing a selected profile causes the node to use its defaults at startup. Planner safety and history limits always come from `[llm]`. Avoid changing providers during sensitive workflows.
 
 The operator token persists in browser storage after the tab closes. Use a trusted browser profile. See [Console and browser storage](../PRIVACY.md#console-and-browser-storage) for removal and token rotation guidance.
 

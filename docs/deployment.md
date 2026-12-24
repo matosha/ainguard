@@ -664,7 +664,7 @@ writable home directory.
 
 ## 11. Upgrade and uninstall
 
-This preview requires a fresh database. For subsequent releases, read the [AInguard upgrade notes](upgrade.md) before changing any service or data directory.
+For a new installation use a fresh database. If upgrading the public v0.1.0-alpha release, follow the [AInguard upgrade notes](upgrade.md) before changing any service or data directory.
 
 ### 11.1 Upgrade
 

@@ -68,6 +68,8 @@ pub struct RunOptions {
 
 /// Facts probed once at startup (hostname is also sent on every checkin).
 struct Probes {
+    inventory: Option<crate::inventory::Inventory>,
+    started: std::time::Instant,
     hostname: String,
     boot_id: String,
     /// The agent's own OS type (`std::env::consts::OS` — `windows`, `linux`,
@@ -124,6 +126,12 @@ pub async fn run_cmd(opts: RunOptions) -> Result<()> {
     let mut client = MtlsClient::new(&opts.dir, &config.node_url)?;
 
     let probes = Probes {
+        inventory: opts
+            .dir
+            .join("system-profile.enabled")
+            .is_file()
+            .then(crate::inventory::Inventory::new),
+        started: std::time::Instant::now(),
         hostname: detect_hostname(None),
         boot_id: read_boot_id(),
         os: std::env::consts::OS.to_string(),
@@ -235,9 +243,15 @@ enum Flow {
 /// One checkin iteration: dispatch, optional execution, result POST.
 async fn iterate(ctx: &RunCtx<'_>, state: &mut AgentState, warned_skew: &mut bool) -> Result<Flow> {
     let request = CheckinRequest {
+        system_profile: ctx
+            .probes
+            .inventory
+            .as_ref()
+            .map(|inventory| inventory.snapshot()),
         hostname: ctx.probes.hostname.clone(),
         boot_id: ctx.probes.boot_id.clone(),
         uptime_secs: read_uptime_secs(),
+        agent_uptime_secs: Some(ctx.probes.started.elapsed().as_secs()),
         agent_version: env!("CARGO_PKG_VERSION").to_string(),
         // Backfills `agents.os` for agents that enrolled before the column
         // existed; the node keeps the enrollment value when it is set.
@@ -616,6 +630,13 @@ fn read_boot_id() -> String {
         .unwrap_or_default()
 }
 
+#[cfg(windows)]
+fn read_uptime_secs() -> u64 {
+    // SAFETY: GetTickCount64 takes no arguments and returns milliseconds since boot.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() / 1000 }
+}
+
+#[cfg(not(windows))]
 fn read_uptime_secs() -> u64 {
     std::fs::read_to_string("/proc/uptime")
         .ok()

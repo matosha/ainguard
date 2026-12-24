@@ -6,7 +6,10 @@
 4. **Tasks** shows manual and scheduled runs. Open a run to bookmark its details. Progress counts finished steps, including failures.
 5. **Approvals** shows operations awaiting a decision. Review the exact operation and affected host. Rejections require a note.
 6. **Schedules** shows recurring work, including the initially paused hourly update review. Preset times are UTC. Inspect the saved scope and enabled state.
-7. **Findings** separates operator records from planner summaries. **Activity** contains recent instruction history. **Node health** offers an aggregate JSON report.
+7. **Findings** separates operator records from planner summaries. **Activity** contains recent instruction history.
+8. **Fleet → Details** opens Summary, Activity, Commands and Planner context. Hardware inventory requires [agent-side opt-in](docs/operations-console.md#asset-profiles).
+9. **Node health** shows live MB/s, traffic history, host resource readings, model usage and an aggregate JSON report. New installations start without a history baseline.
+10. **Settings → AI provider** lets you select an approved profile, list models and save preferences. **Test active model** tests the saved settings with a fixed prompt, not an agent command.
 
 Use **Ctrl+K** or **Cmd+K** to jump between pages. Settings controls compact layout and local saved selections.
 

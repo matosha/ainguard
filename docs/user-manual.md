@@ -664,9 +664,9 @@ See the [console guide](operations-console.md) for keyboard navigation, browser 
 | :--- | :--- |
 | **Overview** | Fleet connectivity, recent activity, pending decisions and the task composer. |
 | **Findings** | Operator-recorded findings and evidence, separate from planner summaries. |
-| **Node health** | API/database observations, planner configuration and seven-day instruction report. |
-| **Settings** | Compact layout and local saved selections. |
-| **Fleet** | Search agents by hostname, OS or IP. Select active agents, inspect host details, or run process checks. |
+| **Node health** | Live traffic and history, node CPU/RAM, host GPU, database growth, agent uptime, AI usage and the seven-day instruction report. |
+| **Settings** | Node-wide AI profile and model selection, generation controls and a manual inference test. Layout and saved selections stay in this browser. |
+| **Fleet** | Find an agent and open Details for system facts, activity, command results and planner context. [Extended hardware reporting](operations-console.md#asset-profiles) is optional. |
 | **New task** | Send a natural-language task to all eligible agents or an explicit selection. |
 | **Tasks** | Manual and scheduled work, with per-agent commands and results. Failed means at least one agent finished unsuccessfully. Recovered means a failed attempt was followed by a successful alternate and no agent finished unsuccessfully. |
 | **Schedules** | Five-field UTC cron schedules. Use Run now to execute with the saved scope, including while paused. |

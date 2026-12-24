@@ -96,6 +96,10 @@ impl FromRequestParts<crate::state::AppState> for AgentIdentity {
     ) -> Result<Self, Self::Rejection> {
         let peer = parts.extensions.get::<PeerCerts>().cloned();
         let certs = peer.ok_or(AuthError::NoPeerCert)?.0;
-        Self::lookup(&state.pool, &certs).await
+        let identity = Self::lookup(&state.pool, &certs).await?;
+        if let Some(meter) = parts.extensions.get::<crate::traffic::Attribution>() {
+            meter.bind(identity.agent.id);
+        }
+        Ok(identity)
     }
 }

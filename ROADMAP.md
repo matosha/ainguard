@@ -6,17 +6,25 @@ AInguard aims to make self-hosted fleet maintenance and security management prac
 
 This is a community planning document, not a release schedule. Version numbers indicate a proposed sequence, not delivery commitments. The [README](README.md) and [changelog](CHANGELOG.md) describe existing functionality. Everything under **Proposed milestones** and **Exploratory features** is future work.
 
-## Community Preview · v0.1
+## Community Preview · v0.2.0-alpha
 
 The preview includes a self-hosted node, enrolled agents, an operations console, approval workflows, scheduled maintenance reviews, operator-recorded findings and aggregate reports. New agents default to Monitor mode, which reports connectivity and basic inventory without executing remote instructions. New schedules start paused.
 
 The preview does **not** continuously ingest security advisories, automatically mitigate unpatched issues, maintain a continuous inventory of running applications or enforce a learned firewall policy.
 
+This preview adds optional asset hardware reports, per-agent bandwidth, 35 days of minute-level traffic history, AI provider profiles and diagnostics, and Windows development shortcuts. See the [console guide](docs/operations-console.md) for what each reading measures.
+
+## Backlog
+
+- **Windows extended inventory opt-in:** document and test a guided enable/disable workflow with a clear data preview. Keep reporting off by default. The existing per-agent marker file remains available to operators who explicitly opt in.
+- **Read-only AI assistant:** answer questions from existing inventory and findings without creating tasks, issuing commands or changing policy.
+- **Guided setup and accessibility:** review effective permissions and privacy settings, support sign-out and let operators choose whether to remember a session.
+- **Lifecycle management:** drain active tasks before shutdown and improve service installation and recovery.
+
 ## Proposed milestones
 
 | Milestone | Focus | What operators should be able to do |
 | --- | --- | --- |
-| v0.2 | Onboarding and accessibility | Complete guided setup, review effective permissions and privacy settings, sign out and choose whether to remember a console session. |
 | v0.3 | Fleet and application inventory | Organise hosts with shared groups and tags. Distinguish installed software from applications recently observed running. See [application visibility](#application-visibility). |
 | v0.4 | Operator accountability | Assign individual accounts and roles, separate review from administration and attribute decisions to operators. |
 | v0.5 | Maintenance outcomes | Track maintenance history and distinguish evidence of a successful change from a task that merely finished. Track temporary mitigations separately from permanent fixes. |

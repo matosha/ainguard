@@ -25,6 +25,7 @@ mod console;
 /// cron scheduler pass. Child module so it can reuse the private fan-out and
 /// target-resolution helpers in this file.
 pub mod procedures_mod;
+mod providers;
 
 /// Embedded SPA assets (index.html, style.css, app.js).
 #[derive(RustEmbed)]
@@ -40,6 +41,10 @@ pub fn web_router(state: AppState) -> Router {
         .route("/agents/{id}", get(agent_detail).delete(agent_delete))
         .route("/agents/{id}/impact", get(agent_impact))
         .route("/status", get(status))
+        .route("/monitoring", get(crate::monitoring::report))
+        .route("/provider", get(providers::get).put(providers::save))
+        .route("/provider/models", post(providers::models))
+        .route("/provider/test", post(providers::test))
         .route("/overview", get(console::overview))
         .route("/outcomes", get(console::outcomes))
         .route("/findings", get(console::list).post(console::create))
@@ -1275,10 +1280,37 @@ async fn agent_impact(
 
 // ----------------------------------------------------------------- single agent view
 
+#[derive(Serialize, FromRow)]
+struct ProfileFacts {
+    enrolled_at: DateTime<Utc>,
+    agent_uptime_secs: Option<i64>,
+    host_uptime_secs: Option<i64>,
+    system_profile: Option<serde_json::Value>,
+    completed: i64,
+    failed: i64,
+    awaiting_approval: i64,
+}
+
+#[derive(Serialize, FromRow)]
+struct AssetEvent {
+    ts: DateTime<Utc>,
+    event: String,
+    fields: Option<serde_json::Value>,
+}
+
+#[derive(Serialize)]
+struct AgentDetail {
+    #[serde(flatten)]
+    agent: AgentView,
+    facts: ProfileFacts,
+    traffic: Option<crate::traffic::Reading>,
+    activity: Vec<AssetEvent>,
+}
+
 async fn agent_detail(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-) -> Result<axum::Json<AgentView>, ApiError> {
+) -> Result<axum::Json<AgentDetail>, ApiError> {
     let row: Option<AgentRow> = sqlx::query_as(
         "SELECT a.id, a.hostname, a.os, a.agent_version, a.boot_id, a.mode, a.status,
                 a.last_seen_at, a.cert_not_after, a.last_ip,
@@ -1331,7 +1363,30 @@ async fn agent_detail(
         context_version: r.context_version,
         context_frame: r.context_frame,
     };
-    Ok(axum::Json(view))
+    // Do not send detailed hardware or activity for the entire fleet on each poll.
+    let facts = sqlx::query_as::<_,ProfileFacts>(
+        "SELECT a.created_at AS enrolled_at,a.agent_uptime_secs,a.host_uptime_secs,a.system_profile,
+                totals.completed,totals.failed,totals.awaiting_approval
+         FROM agents a CROSS JOIN LATERAL (
+            SELECT count(*) FILTER(WHERE status='completed') AS completed,
+                   count(*) FILTER(WHERE status='failed') AS failed,
+                   count(*) FILTER(WHERE status='awaiting_approval') AS awaiting_approval
+            FROM instructions WHERE agent_id=a.id
+         ) totals WHERE a.id=$1")
+        .bind(id).fetch_optional(&state.pool).await?.ok_or_else(no_such_agent)?;
+    let activity = sqlx::query_as::<_, AssetEvent>(
+        "SELECT ts,event,CASE WHEN event='inventory.changed' THEN detail->'fields' END AS fields
+         FROM audit_log WHERE agent_id=$1 ORDER BY ts DESC,id DESC LIMIT 25",
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(axum::Json(AgentDetail {
+        agent: view,
+        facts,
+        traffic: crate::traffic::agent(id),
+        activity,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -1498,15 +1553,24 @@ struct StatusView {
     /// silently refuses to act.
     blast_paused: bool,
     planner: &'static str,
+    provider_settings: bool,
+    monitoring: bool,
+    traffic: Option<crate::traffic::Traffic>,
+    diagnostics: crate::planner::providers::Diagnostics,
     external_processing: bool,
     max_concurrent_change: i64,
     retention: crate::config::RetentionConfig,
 }
 
 async fn status(State(state): State<AppState>) -> Result<axum::Json<StatusView>, ApiError> {
+    let (planner, external_processing, diagnostics) = state.planner.llm.status().await;
     Ok(axum::Json(StatusView {
-        planner: state.planner.llm.label(),
-        external_processing: state.config.llm.external_processing(),
+        planner,
+        provider_settings: true,
+        monitoring: true,
+        traffic: crate::traffic::snapshot(),
+        diagnostics,
+        external_processing,
         max_concurrent_change: state.config.blast.max_concurrent_change,
         retention: state.config.retention.clone(),
         blast_paused: state.config.blast.paused,

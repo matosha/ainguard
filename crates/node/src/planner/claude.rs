@@ -54,7 +54,7 @@ pub struct ClaudeClient {
     model: String,
     scratch_dir: PathBuf,
     timeout: Duration,
-    breaker: Breaker,
+    pub(super) breaker: Breaker,
 }
 
 /// The subset of the `--output-format json` envelope we depend on. Missing or
@@ -62,6 +62,8 @@ pub struct ClaudeClient {
 /// CLI upgrade that adds envelope keys does not break planning.
 #[derive(serde::Deserialize)]
 struct ResultEnvelope {
+    #[serde(default)]
+    usage: serde_json::Value,
     #[serde(default)]
     result: String,
     #[serde(default)]
@@ -102,7 +104,7 @@ impl ClaudeClient {
         }
     }
 
-    async fn invoke(&self, system: &str, user: &str) -> anyhow::Result<String> {
+    pub(super) async fn invoke(&self, system: &str, user: &str) -> anyhow::Result<String> {
         let guarded_system = format!(
             "{system}\n\n# Execution boundary (node-enforced)\n\
              You have NO tools and NO shell. Never attempt to run, read, write, or fetch \
@@ -172,6 +174,7 @@ impl ClaudeClient {
         let env: ResultEnvelope = serde_json::from_str(stdout.trim())
             .with_context(|| format!("parsing claude json envelope ({} bytes)", stdout.len()))?;
 
+        crate::monitoring::tokens(&env.usage);
         if !env.permission_denials.is_empty() {
             // Should never happen given the sandbox; loud if it ever does.
             tracing::warn!(

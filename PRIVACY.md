@@ -11,7 +11,9 @@ The person or organisation running an installation chooses the hosts, database, 
 | Enrollment and check-ins | Hostname, IP address observed by the node, agent and protocol versions, operating system, boot identifier, uptime, package manager, container status and certificate information | From the agent to the configured node; the node stores inventory and related records in PostgreSQL. Not every check-in field is retained. |
 | Tasks and planner sessions | Operator requests, selected hosts, commands, host context, summaries, output, errors, exit status and timing | The node and its database, the relevant agents and, for AI-assisted work, the configured planner. |
 | Approvals, schedules and findings | Decisions, notes, recurring task text, target selections, evidence and changes of finding stage | The operator's PostgreSQL database and console. Findings and notes are stored as plain text. |
-| Diagnostics and reports | Operational events, timestamps, identifiers, error messages and aggregate counts | Local logs, configured log collectors, monitoring systems and downloaded reports. |
+| Diagnostics and reports | Operational events, timestamps, identifiers, error messages, aggregate traffic and database sizes, node CPU and memory, host GPU usage, inference usage and agent process uptime | The node, its database, local logs, configured collectors and downloaded reports. Traffic counters do not capture packet contents. |
+
+**Optional extended inventory:** An agent with `system-profile.enabled` in its private state directory reports OS version, CPU model and architecture, logical processor count, memory and system volume capacity and availability, and a reboot marker where supported. The node stores only the latest snapshot separately from the AI context. The snapshot is cleared at the next check-in without it. Audit events record changes by field name, not the hardware values. No additional application lists, file contents, serial numbers or user names are collected by this feature.
 
 **Monitor mode still reports inventory and connectivity.** It does not accept remote commands. Hostnames, addresses, file paths and output can identify people or reveal confidential information even when no personal details were deliberately requested. Avoid putting secrets or unnecessary personal information into tasks, findings and approval notes.
 
@@ -35,7 +37,9 @@ Use a trusted browser profile. To remove saved console data, close other console
 
 ## Retention and deletion
 
-**Automatic database pruning is off by default.** The following periods apply only after the operator enables `[retention]`. A value of `0` means no age-based expiry for that category.
+**Monitoring history:** The node retains minute-level traffic totals and database size in PostgreSQL for 35 days, independently of task retention. Per-agent traffic attribution, AI request counts and resource samples stay in memory until restart. The latest reported agent process uptime is saved with the agent record. No performance metrics are sent to project maintainers.
+
+**Automatic task and audit pruning is off by default.** The following periods apply only after the operator enables `[retention]`. A value of `0` means no age-based expiry for that category.
 
 | Category | Default when pruning is enabled |
 | --- | --- |
@@ -56,7 +60,7 @@ Operators should document who can access these records, what purposes justify co
 
 ## Voluntary support
 
-The README and GitHub Sponsor button link to Buy Me a Coffee, an independent service. If you follow the link, that service and its payment providers handle your visit and any payment under their own policies. The AInguard application does not embed donation widgets or send fleet data to the funding platform.
+The README and GitHub Sponsor button link to [Ko-fi](https://ko-fi.com/matosha), an independent service. If you follow the link, that service and its payment providers handle your visit and any payment under their own policies. The AInguard application does not embed donation widgets or send fleet data to the funding platform.
 
 ## GitHub and project reports
 

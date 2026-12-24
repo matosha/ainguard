@@ -33,3 +33,6 @@ regex = "1"
 # Direct dep for setpgid/killpg: the executor kills a timed-out command's
 # whole process group, not just the shell it spawned (see executor.rs).
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_Storage_FileSystem"] }

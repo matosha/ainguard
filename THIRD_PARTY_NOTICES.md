@@ -29,7 +29,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [assert_cmd](https://crates.io/crates/assert_cmd/2.2.2) | 2.2.2 | `MIT OR Apache-2.0` |
 | [atoi](https://crates.io/crates/atoi/2.0.0) | 2.0.0 | `MIT` |
 | [atomic-waker](https://crates.io/crates/atomic-waker/1.1.2) | 1.1.2 | `Apache-2.0 OR MIT` |
-| [autocfg](https://crates.io/crates/autocfg/1.5.1) | 1.5.1 | `Apache-2.0 OR MIT` |
+| [autocfg](https://crates.io/crates/autocfg/1.5.2) | 1.5.2 | `Apache-2.0 OR MIT` |
 | [aws-lc-rs](https://crates.io/crates/aws-lc-rs/1.20.0) | 1.20.0 | `ISC AND (Apache-2.0 OR ISC)` |
 | [aws-lc-sys](https://crates.io/crates/aws-lc-sys/0.48.0) | 0.48.0 | `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` |
 | [axum](https://crates.io/crates/axum/0.8.9) | 0.8.9 | `MIT` |
@@ -38,12 +38,12 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [base64](https://crates.io/crates/base64/0.23.1) | 0.23.1 | `MIT OR Apache-2.0` |
 | [bit-vec](https://crates.io/crates/bit-vec/0.9.1) | 0.9.1 | `Apache-2.0 OR MIT` |
 | [bitflags](https://crates.io/crates/bitflags/2.13.2) | 2.13.2 | `MIT OR Apache-2.0` |
-| [block-buffer](https://crates.io/crates/block-buffer/0.12.2) | 0.12.2 | `MIT OR Apache-2.0` |
+| [block-buffer](https://crates.io/crates/block-buffer/0.12.3) | 0.12.3 | `MIT OR Apache-2.0` |
 | [bstr](https://crates.io/crates/bstr/1.14.0) | 1.14.0 | `MIT OR Apache-2.0` |
 | [bumpalo](https://crates.io/crates/bumpalo/3.20.4) | 3.20.4 | `MIT OR Apache-2.0` |
 | [byteorder](https://crates.io/crates/byteorder/1.5.1) | 1.5.1 | `Unlicense OR MIT` |
 | [bytes](https://crates.io/crates/bytes/1.12.2) | 1.12.2 | `MIT` |
-| [cc](https://crates.io/crates/cc/1.14.0) | 1.14.0 | `MIT OR Apache-2.0` |
+| [cc](https://crates.io/crates/cc/1.15.0) | 1.15.0 | `MIT OR Apache-2.0` |
 | [cfg-if](https://crates.io/crates/cfg-if/1.0.5) | 1.0.5 | `MIT OR Apache-2.0` |
 | [chacha20](https://crates.io/crates/chacha20/0.10.2) | 0.10.2 | `MIT OR Apache-2.0` |
 | [chrono](https://crates.io/crates/chrono/0.4.46) | 0.4.46 | `MIT OR Apache-2.0` |
@@ -54,7 +54,6 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [cmake](https://crates.io/crates/cmake/0.1.58) | 0.1.58 | `MIT OR Apache-2.0` |
 | [cmov](https://crates.io/crates/cmov/0.5.4) | 0.5.4 | `Apache-2.0 OR MIT` |
 | [colorchoice](https://crates.io/crates/colorchoice/1.0.6) | 1.0.6 | `MIT OR Apache-2.0` |
-| [combine](https://crates.io/crates/combine/4.6.10) | 4.6.10 | `MIT` |
 | [const-oid](https://crates.io/crates/const-oid/0.10.3) | 0.10.3 | `Apache-2.0 OR MIT` |
 | [core-foundation](https://crates.io/crates/core-foundation/0.10.1) | 0.10.1 | `MIT OR Apache-2.0` |
 | [core-foundation-sys](https://crates.io/crates/core-foundation-sys/0.8.7) | 0.8.7 | `MIT OR Apache-2.0` |
@@ -106,10 +105,10 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [http-body](https://crates.io/crates/http-body/1.1.0) | 1.1.0 | `MIT` |
 | [http-body-util](https://crates.io/crates/http-body-util/0.1.5) | 0.1.5 | `MIT` |
 | [httparse](https://crates.io/crates/httparse/1.10.1) | 1.10.1 | `MIT OR Apache-2.0` |
-| [httpdate](https://crates.io/crates/httpdate/1.0.3) | 1.0.3 | `MIT OR Apache-2.0` |
+| [httpdate](https://crates.io/crates/httpdate/1.0.4) | 1.0.4 | `MIT OR Apache-2.0` |
 | [hybrid-array](https://crates.io/crates/hybrid-array/0.4.16) | 0.4.16 | `MIT OR Apache-2.0` |
 | [hyper](https://crates.io/crates/hyper/1.13.1) | 1.13.1 | `MIT` |
-| [hyper-rustls](https://crates.io/crates/hyper-rustls/0.27.10) | 0.27.10 | `Apache-2.0 OR ISC OR MIT` |
+| [hyper-rustls](https://crates.io/crates/hyper-rustls/0.27.11) | 0.27.11 | `Apache-2.0 OR ISC OR MIT` |
 | [hyper-util](https://crates.io/crates/hyper-util/0.1.22) | 0.1.22 | `MIT` |
 | [iana-time-zone](https://crates.io/crates/iana-time-zone/0.1.65) | 0.1.65 | `MIT OR Apache-2.0` |
 | [iana-time-zone-haiku](https://crates.io/crates/iana-time-zone-haiku/0.1.2) | 0.1.2 | `MIT OR Apache-2.0` |
@@ -126,14 +125,14 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [ipnet](https://crates.io/crates/ipnet/2.12.3) | 2.12.3 | `MIT OR Apache-2.0` |
 | [is_terminal_polyfill](https://crates.io/crates/is_terminal_polyfill/1.70.2) | 1.70.2 | `MIT OR Apache-2.0` |
 | [itoa](https://crates.io/crates/itoa/1.0.19) | 1.0.19 | `MIT OR Apache-2.0` |
-| [jni](https://crates.io/crates/jni/0.22.4) | 0.22.4 | `MIT OR Apache-2.0` |
-| [jni-macros](https://crates.io/crates/jni-macros/0.22.4) | 0.22.4 | `MIT OR Apache-2.0` |
+| [jni](https://crates.io/crates/jni/0.22.5) | 0.22.5 | `MIT OR Apache-2.0` |
+| [jni-macros](https://crates.io/crates/jni-macros/0.22.5) | 0.22.5 | `MIT OR Apache-2.0` |
 | [jni-sys](https://crates.io/crates/jni-sys/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |
 | [jni-sys-macros](https://crates.io/crates/jni-sys-macros/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |
-| [jobserver](https://crates.io/crates/jobserver/0.1.35) | 0.1.35 | `MIT OR Apache-2.0` |
-| [js-sys](https://crates.io/crates/js-sys/0.3.107) | 0.3.107 | `MIT OR Apache-2.0` |
+| [jobserver](https://crates.io/crates/jobserver/0.1.36) | 0.1.36 | `MIT OR Apache-2.0` |
+| [js-sys](https://crates.io/crates/js-sys/0.3.108) | 0.3.108 | `MIT OR Apache-2.0` |
 | [lazy_static](https://crates.io/crates/lazy_static/1.5.1) | 1.5.1 | `MIT OR Apache-2.0` |
-| [libc](https://crates.io/crates/libc/0.2.191) | 0.2.191 | `MIT OR Apache-2.0` |
+| [libc](https://crates.io/crates/libc/0.2.192) | 0.2.192 | `MIT OR Apache-2.0` |
 | [libredox](https://crates.io/crates/libredox/0.1.25) | 0.1.25 | `MIT` |
 | [libsqlite3-sys](https://crates.io/crates/libsqlite3-sys/0.40.0) | 0.40.0 | `MIT` |
 | [litemap](https://crates.io/crates/litemap/0.8.3) | 0.8.3 | `Unicode-3.0` |
@@ -162,7 +161,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [parking](https://crates.io/crates/parking/2.2.1) | 2.2.1 | `Apache-2.0 OR MIT` |
 | [parking_lot](https://crates.io/crates/parking_lot/0.12.5) | 0.12.5 | `MIT OR Apache-2.0` |
 | [parking_lot_core](https://crates.io/crates/parking_lot_core/0.9.12) | 0.9.12 | `MIT OR Apache-2.0` |
-| [pem](https://crates.io/crates/pem/4.0.0) | 4.0.0 | `MIT` |
+| [pem](https://crates.io/crates/pem/4.0.1) | 4.0.1 | `MIT` |
 | [percent-encoding](https://crates.io/crates/percent-encoding/2.3.2) | 2.3.2 | `MIT OR Apache-2.0` |
 | [pin-project-lite](https://crates.io/crates/pin-project-lite/0.2.19) | 0.2.19 | `Apache-2.0 OR MIT` |
 | [pkg-config](https://crates.io/crates/pkg-config/0.3.34) | 0.3.34 | `MIT OR Apache-2.0` |
@@ -217,7 +216,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [simd_cesu8](https://crates.io/crates/simd_cesu8/1.2.1) | 1.2.1 | `Apache-2.0 OR MIT` |
 | [simdutf8](https://crates.io/crates/simdutf8/0.1.5) | 0.1.5 | `MIT OR Apache-2.0` |
 | [slab](https://crates.io/crates/slab/0.4.12) | 0.4.12 | `MIT` |
-| [smallvec](https://crates.io/crates/smallvec/1.16.6) | 1.16.6 | `MIT OR Apache-2.0` |
+| [smallvec](https://crates.io/crates/smallvec/1.16.7) | 1.16.7 | `MIT OR Apache-2.0` |
 | [socket2](https://crates.io/crates/socket2/0.6.7) | 0.6.7 | `MIT OR Apache-2.0` |
 | [spin](https://crates.io/crates/spin/0.9.9) | 0.9.9 | `MIT` |
 | [sqlx](https://crates.io/crates/sqlx/0.9.1) | 0.9.1 | `MIT OR Apache-2.0` |
@@ -237,15 +236,15 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [synstructure](https://crates.io/crates/synstructure/0.13.2) | 0.13.2 | `MIT` |
 | [synstructure](https://crates.io/crates/synstructure/0.14.0) | 0.14.0 | `MIT` |
 | [termtree](https://crates.io/crates/termtree/0.5.1) | 0.5.1 | `MIT` |
-| [thiserror](https://crates.io/crates/thiserror/2.0.21) | 2.0.21 | `MIT OR Apache-2.0` |
-| [thiserror-impl](https://crates.io/crates/thiserror-impl/2.0.21) | 2.0.21 | `MIT OR Apache-2.0` |
+| [thiserror](https://crates.io/crates/thiserror/2.0.24) | 2.0.24 | `MIT OR Apache-2.0` |
+| [thiserror-impl](https://crates.io/crates/thiserror-impl/2.0.24) | 2.0.24 | `MIT OR Apache-2.0` |
 | [thread_local](https://crates.io/crates/thread_local/1.1.10) | 1.1.10 | `MIT OR Apache-2.0` |
 | [time](https://crates.io/crates/time/0.3.55) | 0.3.55 | `MIT OR Apache-2.0` |
 | [time-core](https://crates.io/crates/time-core/0.1.9) | 0.1.9 | `MIT OR Apache-2.0` |
 | [time-macros](https://crates.io/crates/time-macros/0.2.32) | 0.2.32 | `MIT OR Apache-2.0` |
 | [tinystr](https://crates.io/crates/tinystr/0.8.5) | 0.8.5 | `Unicode-3.0` |
 | [tinyvec](https://crates.io/crates/tinyvec/1.13.3) | 1.13.3 | `Zlib OR Apache-2.0 OR MIT` |
-| [tokio](https://crates.io/crates/tokio/1.54.2) | 1.54.2 | `MIT` |
+| [tokio](https://crates.io/crates/tokio/1.55.0) | 1.55.0 | `MIT` |
 | [tokio-macros](https://crates.io/crates/tokio-macros/2.7.2) | 2.7.2 | `MIT` |
 | [tokio-rustls](https://crates.io/crates/tokio-rustls/0.26.6) | 0.26.6 | `MIT OR Apache-2.0` |
 | [tokio-stream](https://crates.io/crates/tokio-stream/0.1.19) | 0.1.19 | `MIT` |
@@ -259,12 +258,12 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [tower-http](https://crates.io/crates/tower-http/0.7.1) | 0.7.1 | `MIT` |
 | [tower-layer](https://crates.io/crates/tower-layer/0.3.3) | 0.3.3 | `MIT` |
 | [tower-service](https://crates.io/crates/tower-service/0.3.3) | 0.3.3 | `MIT` |
-| [tracing](https://crates.io/crates/tracing/0.1.44) | 0.1.44 | `MIT` |
+| [tracing](https://crates.io/crates/tracing/0.1.45) | 0.1.45 | `MIT` |
 | [tracing-attributes](https://crates.io/crates/tracing-attributes/0.1.32) | 0.1.32 | `MIT` |
 | [tracing-core](https://crates.io/crates/tracing-core/0.1.37) | 0.1.37 | `MIT` |
 | [tracing-log](https://crates.io/crates/tracing-log/0.2.0) | 0.2.0 | `MIT` |
-| [tracing-serde](https://crates.io/crates/tracing-serde/0.2.0) | 0.2.0 | `MIT` |
-| [tracing-subscriber](https://crates.io/crates/tracing-subscriber/0.3.23) | 0.3.23 | `MIT` |
+| [tracing-serde](https://crates.io/crates/tracing-serde/0.2.1) | 0.2.1 | `MIT` |
+| [tracing-subscriber](https://crates.io/crates/tracing-subscriber/0.3.24) | 0.3.24 | `MIT` |
 | [try-lock](https://crates.io/crates/try-lock/0.2.5) | 0.2.5 | `MIT` |
 | [typenum](https://crates.io/crates/typenum/1.20.1) | 1.20.1 | `MIT OR Apache-2.0` |
 | [unicase](https://crates.io/crates/unicase/2.10.0) | 2.10.0 | `MIT OR Apache-2.0` |
@@ -278,7 +277,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [utf8_iter](https://crates.io/crates/utf8_iter/1.1.0) | 1.1.0 | `Apache-2.0 OR MIT` |
 | [utf8parse](https://crates.io/crates/utf8parse/0.2.2) | 0.2.2 | `Apache-2.0 OR MIT` |
 | [utf_types](https://crates.io/crates/utf_types/1.0.0) | 1.0.0 | `Apache-2.0 OR MIT` |
-| [uuid](https://crates.io/crates/uuid/1.29.3) | 1.29.3 | `Apache-2.0 OR MIT` |
+| [uuid](https://crates.io/crates/uuid/1.30.0) | 1.30.0 | `Apache-2.0 OR MIT` |
 | [valuable](https://crates.io/crates/valuable/0.1.1) | 0.1.1 | `MIT` |
 | [vcpkg](https://crates.io/crates/vcpkg/0.2.15) | 0.2.15 | `MIT/Apache-2.0` |
 | [version_check](https://crates.io/crates/version_check/0.9.5) | 0.9.5 | `MIT/Apache-2.0` |
@@ -286,12 +285,12 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [walkdir](https://crates.io/crates/walkdir/2.5.1) | 2.5.1 | `Unlicense/MIT` |
 | [want](https://crates.io/crates/want/0.3.2) | 0.3.2 | `MIT` |
 | [wasi](https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1) | 0.11.1+wasi-snapshot-preview1 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
-| [wasm-bindgen](https://crates.io/crates/wasm-bindgen/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
-| [wasm-bindgen-futures](https://crates.io/crates/wasm-bindgen-futures/0.4.80) | 0.4.80 | `MIT OR Apache-2.0` |
-| [wasm-bindgen-macro](https://crates.io/crates/wasm-bindgen-macro/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
-| [wasm-bindgen-macro-support](https://crates.io/crates/wasm-bindgen-macro-support/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
-| [wasm-bindgen-shared](https://crates.io/crates/wasm-bindgen-shared/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
-| [web-sys](https://crates.io/crates/web-sys/0.3.107) | 0.3.107 | `MIT OR Apache-2.0` |
+| [wasm-bindgen](https://crates.io/crates/wasm-bindgen/0.2.131) | 0.2.131 | `MIT OR Apache-2.0` |
+| [wasm-bindgen-futures](https://crates.io/crates/wasm-bindgen-futures/0.4.81) | 0.4.81 | `MIT OR Apache-2.0` |
+| [wasm-bindgen-macro](https://crates.io/crates/wasm-bindgen-macro/0.2.131) | 0.2.131 | `MIT OR Apache-2.0` |
+| [wasm-bindgen-macro-support](https://crates.io/crates/wasm-bindgen-macro-support/0.2.131) | 0.2.131 | `MIT OR Apache-2.0` |
+| [wasm-bindgen-shared](https://crates.io/crates/wasm-bindgen-shared/0.2.131) | 0.2.131 | `MIT OR Apache-2.0` |
+| [web-sys](https://crates.io/crates/web-sys/0.3.108) | 0.3.108 | `MIT OR Apache-2.0` |
 | [webpki-root-certs](https://crates.io/crates/webpki-root-certs/1.0.12) | 1.0.12 | `CDLA-Permissive-2.0` |
 | [webpki-roots](https://crates.io/crates/webpki-roots/1.0.12) | 1.0.12 | `CDLA-Permissive-2.0` |
 | [whoami](https://crates.io/crates/whoami/2.1.3) | 2.1.3 | `Apache-2.0 OR BSL-1.0 OR MIT` |
@@ -299,6 +298,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [windows-core](https://crates.io/crates/windows-core/0.62.2) | 0.62.2 | `MIT OR Apache-2.0` |
 | [windows-implement](https://crates.io/crates/windows-implement/0.60.2) | 0.60.2 | `MIT OR Apache-2.0` |
 | [windows-interface](https://crates.io/crates/windows-interface/0.59.3) | 0.59.3 | `MIT OR Apache-2.0` |
+| [windows-link](https://crates.io/crates/windows-link/0.100.0) | 0.100.0 | `MIT OR Apache-2.0` |
 | [windows-link](https://crates.io/crates/windows-link/0.101.0) | 0.101.0 | `MIT OR Apache-2.0` |
 | [windows-link](https://crates.io/crates/windows-link/0.2.1) | 0.2.1 | `MIT OR Apache-2.0` |
 | [windows-result](https://crates.io/crates/windows-result/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |

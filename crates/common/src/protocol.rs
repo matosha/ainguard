@@ -95,12 +95,48 @@ pub struct EnrollResponse {
 
 // ------------------------------------------------------------------ check-in
 
+/// Optional, read-only snapshot for operators. Never merged into planner context.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SystemProfile {
+    pub os_version: Option<String>,
+    pub architecture: String,
+    pub processor: Option<String>,
+    pub logical_cpus: Option<u32>,
+    pub memory_bytes: Option<u64>,
+    pub available_memory_bytes: Option<u64>,
+    pub storage_bytes: Option<u64>,
+    pub free_storage_bytes: Option<u64>,
+    pub reboot_hint: Option<bool>,
+}
+
+impl SystemProfile {
+    pub fn valid(&self) -> bool {
+        let safe_text = |s: &str| s.len() <= 256 && !s.chars().any(char::is_control);
+        let capacity = |available: Option<u64>, total: Option<u64>| {
+            total.is_none_or(|n| n > 0) && available.is_none_or(|n| total.is_some_and(|t| n <= t))
+        };
+        safe_text(&self.architecture)
+            && !self.architecture.is_empty()
+            && self.os_version.as_deref().is_none_or(safe_text)
+            && self.processor.as_deref().is_none_or(safe_text)
+            && self.logical_cpus != Some(0)
+            && capacity(self.available_memory_bytes, self.memory_bytes)
+            && capacity(self.free_storage_bytes, self.storage_bytes)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckinRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_profile: Option<SystemProfile>,
     pub hostname: String,
     /// /proc/sys/kernel/random/boot_id — changes across reboots.
     pub boot_id: String,
     pub uptime_secs: u64,
+    /// Elapsed time in the running agent, distinct from host uptime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_uptime_secs: Option<u64>,
     pub agent_version: String,
     /// The agent's OS type, the same value it reported at enrollment. Sent on
     /// every checkin so the node can backfill `agents.os` for agents that
