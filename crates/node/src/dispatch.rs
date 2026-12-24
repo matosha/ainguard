@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 pub async fn build_state(config: &NodeConfig, pool: Pool) -> anyhow::Result<AppState> {
     let ca = crate::ca::Ca::load(&config.ca_dir)?;
-    let planner = PlannerCtx::build(config, pool.clone())?;
+    let planner = PlannerCtx::build(config, pool.clone()).await?;
     Ok(AppState {
         pool,
         config: Arc::new(config.clone()),

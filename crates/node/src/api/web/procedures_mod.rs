@@ -178,110 +178,6 @@ impl Cron {
     }
 }
 
-#[cfg(test)]
-mod cron_tests {
-    use super::*;
-    use chrono::TimeZone;
-
-    /// 2024-03-15 02:00:00 UTC — a Friday.
-    fn at(_y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(_y, mo, d, h, mi, 0).unwrap()
-    }
-
-    #[test]
-    fn hourly_schedule_matches_once_each_hour() {
-        let c = parse_cron("0 * * * *").unwrap();
-        for hour in 0..24 {
-            for minute in 0..60 {
-                assert_eq!(c.matches(at(2024, 3, 15, hour, minute)), minute == 0);
-            }
-        }
-    }
-
-    #[test]
-    fn schedule_edits_distinguish_preserve_all_and_selected() {
-        let parse = |s: &str| serde_json::from_str::<ProcedureUpdate>(s).unwrap();
-        assert!(parse(r#"{"enabled":false}"#).targets.is_none());
-        assert!(matches!(
-            parse(r#"{"targets":"all"}"#).targets,
-            Some(AskTargets::All(_))
-        ));
-        assert!(matches!(
-            parse(r#"{"targets":["host"]}"#).targets,
-            Some(AskTargets::Selected(_))
-        ));
-    }
-
-    #[test]
-    fn minute_hour_only() {
-        let c = parse_cron("0 2 * * *").unwrap();
-        assert!(c.matches(at(2024, 3, 15, 2, 0)));
-        assert!(!c.matches(at(2024, 3, 15, 2, 1)));
-        assert!(!c.matches(at(2024, 3, 15, 3, 0)));
-    }
-
-    #[test]
-    fn lists_ranges_steps() {
-        let c = parse_cron("*/15 9-17 * * 1-5").unwrap();
-        // Friday 09:45 in hours-of-work:
-        assert!(c.matches(at(2024, 3, 15, 9, 45)));
-        assert!(c.matches(at(2024, 3, 15, 17, 0)));
-        // Saturday is weekday 6:
-        assert!(!c.matches(at(2024, 3, 16, 9, 45)));
-        // 09:50 is not on the 15-minute step:
-        assert!(!c.matches(at(2024, 3, 15, 9, 50)));
-    }
-
-    #[test]
-    fn dom_dow_or_semantics() {
-        // Vixie: both restricted → OR. 2024-08-01 is a Thursday (weekday 4);
-        // day 1 matches the dom list, so the expression fires.
-        let c = parse_cron("0 0 1,15 * 1").unwrap();
-        assert!(c.matches(at(2024, 8, 1, 0, 0)));
-        // 2024-08-05 is a Monday but day 5 is not in the dom list… and
-        // weekday MON is in the dow list → OR still fires.
-        assert!(c.matches(at(2024, 8, 5, 0, 0)));
-        // 2024-08-07 is a Wednesday and day 7: neither matches.
-        assert!(!c.matches(at(2024, 8, 7, 0, 0)));
-
-        // Only dom restricted: weekday is ignored.
-        let c = parse_cron("0 0 1 * *").unwrap();
-        assert!(c.matches(at(2024, 8, 1, 0, 0)));
-        assert!(!c.matches(at(2024, 8, 2, 0, 0)));
-    }
-
-    #[test]
-    fn sunday_is_both_zero_and_seven() {
-        // 2024-03-17 is a Sunday.
-        let c = parse_cron("0 0 * * 0").unwrap();
-        assert!(c.matches(at(2024, 3, 17, 0, 0)));
-        let c = parse_cron("0 0 * * 7").unwrap();
-        assert!(c.matches(at(2024, 3, 17, 0, 0)));
-        let c = parse_cron("0 0 * * 6").unwrap();
-        assert!(!c.matches(at(2024, 3, 17, 0, 0)));
-    }
-
-    #[test]
-    fn single_value_with_step_runs_to_max() {
-        // 5/15 → 5,20,35,50
-        let c = parse_cron("5/15 * * * *").unwrap();
-        assert!(c.matches(at(2024, 3, 15, 1, 5)));
-        assert!(c.matches(at(2024, 3, 15, 1, 35)));
-        assert!(!c.matches(at(2024, 3, 15, 1, 10)));
-    }
-
-    #[test]
-    fn bad_expressions_are_rejected() {
-        assert!(parse_cron("* * * *").is_err());
-        assert!(parse_cron("* * * * * *").is_err());
-        assert!(parse_cron("60 * * * *").is_err());
-        assert!(parse_cron("*/0 * * * *").is_err());
-        assert!(parse_cron("a * * * *").is_err());
-        assert!(parse_cron("5-1 * * * *").is_err());
-        assert!(parse_cron("0 0 32 * *").is_err());
-    }
-}
-
 // ────────────────────────────────────────────────────────── shared run logic
 
 /// Fan one procedure out to its active targets through the normal ask
@@ -630,4 +526,108 @@ pub async fn run_procedure(
             )
         })?;
     fire_procedure(&state, &p, false).await
+}
+
+#[cfg(test)]
+mod cron_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    /// 2024-03-15 02:00:00 UTC — a Friday.
+    fn at(_y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(_y, mo, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn hourly_schedule_matches_once_each_hour() {
+        let c = parse_cron("0 * * * *").unwrap();
+        for hour in 0..24 {
+            for minute in 0..60 {
+                assert_eq!(c.matches(at(2024, 3, 15, hour, minute)), minute == 0);
+            }
+        }
+    }
+
+    #[test]
+    fn schedule_edits_distinguish_preserve_all_and_selected() {
+        let parse = |s: &str| serde_json::from_str::<ProcedureUpdate>(s).unwrap();
+        assert!(parse(r#"{"enabled":false}"#).targets.is_none());
+        assert!(matches!(
+            parse(r#"{"targets":"all"}"#).targets,
+            Some(AskTargets::All(_))
+        ));
+        assert!(matches!(
+            parse(r#"{"targets":["host"]}"#).targets,
+            Some(AskTargets::Selected(_))
+        ));
+    }
+
+    #[test]
+    fn minute_hour_only() {
+        let c = parse_cron("0 2 * * *").unwrap();
+        assert!(c.matches(at(2024, 3, 15, 2, 0)));
+        assert!(!c.matches(at(2024, 3, 15, 2, 1)));
+        assert!(!c.matches(at(2024, 3, 15, 3, 0)));
+    }
+
+    #[test]
+    fn lists_ranges_steps() {
+        let c = parse_cron("*/15 9-17 * * 1-5").unwrap();
+        // Friday 09:45 in hours-of-work:
+        assert!(c.matches(at(2024, 3, 15, 9, 45)));
+        assert!(c.matches(at(2024, 3, 15, 17, 0)));
+        // Saturday is weekday 6:
+        assert!(!c.matches(at(2024, 3, 16, 9, 45)));
+        // 09:50 is not on the 15-minute step:
+        assert!(!c.matches(at(2024, 3, 15, 9, 50)));
+    }
+
+    #[test]
+    fn dom_dow_or_semantics() {
+        // Vixie: both restricted → OR. 2024-08-01 is a Thursday (weekday 4);
+        // day 1 matches the dom list, so the expression fires.
+        let c = parse_cron("0 0 1,15 * 1").unwrap();
+        assert!(c.matches(at(2024, 8, 1, 0, 0)));
+        // 2024-08-05 is a Monday but day 5 is not in the dom list… and
+        // weekday MON is in the dow list → OR still fires.
+        assert!(c.matches(at(2024, 8, 5, 0, 0)));
+        // 2024-08-07 is a Wednesday and day 7: neither matches.
+        assert!(!c.matches(at(2024, 8, 7, 0, 0)));
+
+        // Only dom restricted: weekday is ignored.
+        let c = parse_cron("0 0 1 * *").unwrap();
+        assert!(c.matches(at(2024, 8, 1, 0, 0)));
+        assert!(!c.matches(at(2024, 8, 2, 0, 0)));
+    }
+
+    #[test]
+    fn sunday_is_both_zero_and_seven() {
+        // 2024-03-17 is a Sunday.
+        let c = parse_cron("0 0 * * 0").unwrap();
+        assert!(c.matches(at(2024, 3, 17, 0, 0)));
+        let c = parse_cron("0 0 * * 7").unwrap();
+        assert!(c.matches(at(2024, 3, 17, 0, 0)));
+        let c = parse_cron("0 0 * * 6").unwrap();
+        assert!(!c.matches(at(2024, 3, 17, 0, 0)));
+    }
+
+    #[test]
+    fn single_value_with_step_runs_to_max() {
+        // 5/15 → 5,20,35,50
+        let c = parse_cron("5/15 * * * *").unwrap();
+        assert!(c.matches(at(2024, 3, 15, 1, 5)));
+        assert!(c.matches(at(2024, 3, 15, 1, 35)));
+        assert!(!c.matches(at(2024, 3, 15, 1, 10)));
+    }
+
+    #[test]
+    fn bad_expressions_are_rejected() {
+        assert!(parse_cron("* * * *").is_err());
+        assert!(parse_cron("* * * * * *").is_err());
+        assert!(parse_cron("60 * * * *").is_err());
+        assert!(parse_cron("*/0 * * * *").is_err());
+        assert!(parse_cron("a * * * *").is_err());
+        assert!(parse_cron("5-1 * * * *").is_err());
+        assert!(parse_cron("0 0 32 * *").is_err());
+    }
 }

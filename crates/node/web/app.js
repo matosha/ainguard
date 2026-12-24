@@ -927,89 +927,7 @@ $("#approvals-chip").addEventListener("click", () => switchTab("approvals"));
 
 /* ------------------------------------------------------------------ asset detail */
 
-/** Clicking an asset opens its detail window: everything the agent reports
- *  about itself (context frame + summary) and the command/output history for
- *  this host, newest first. `agent` is a sidebar row (already in state). */
-async function openAgentDetail(agent) {
-  const overlay = $("#asset-overlay");
-  const box = $("#asset-modal");
-  box.innerHTML = "";
-
-  const head = el("div", "asset-head");
-  head.appendChild(el("span", `dot ${agent.connected ? "dot-ok" : "dot-dim"}`));
-  head.appendChild(el("h2", "asset-host", agent.hostname));
-  if (agent.status) {
-    head.appendChild(el("span", "agent-status st-" + agent.status, agent.status));
-  }
-  head.appendChild(el("span", "mode " + a_mode(agent), a_mode(agent)));
-  box.appendChild(head);
-
-  // Facts: the derived one-liner first, then the raw values an operator
-  // would otherwise have to dig out of the JSON below.
-  const facts = el("dl", "asset-facts");
-  const fact = (k, v) => {
-    facts.appendChild(el("dt", null, k));
-    facts.appendChild(el("dd", null, v));
-  };
-  if (agent.os) fact("OS", agent.os);
-  if (agent.context_statement) fact("Context", agent.context_statement);
-  if (agent.last_ip) fact("Last IP", agent.last_ip);
-  fact("Last seen", agent.last_seen_at ? fmtWhen(agent.last_seen_at) : "never");
-  if (agent.cert_not_after) fact("Cert expires", new Date(agent.cert_not_after).toLocaleString());
-  if (agent.context_version != null) fact("Context version", `v${agent.context_version}`);
-  if (agent.latest_findings) fact("Latest findings", agent.latest_findings);
-  if (facts.children.length) box.appendChild(facts);
-
-  // Raw context frame, with a copy button: this is what the planner sees.
-  const frame = agent.context_frame;
-  if (frame && typeof frame === "object" && Object.keys(frame).length) {
-    const sec = el("div", "asset-section");
-    const bar = el("div", "asset-sec-bar");
-    bar.appendChild(el("h3", null, "Context frame"));
-    const copy = el("button", "btn ghost small copy-btn", "copy JSON");
-    copy.type = "button";
-    copy.title = "Copy the raw context frame";
-    copy.addEventListener("click", () =>
-      copyText(JSON.stringify(frame, null, 2), copy)
-    );
-    bar.appendChild(copy);
-    sec.appendChild(bar);
-    const pre = el("pre", "asset-frame");
-    pre.textContent = JSON.stringify(frame, null, 2);
-    sec.appendChild(pre);
-    box.appendChild(sec);
-  }
-
-  // Command/output history for this host (the last 40 runs).
-  const hsec = el("div", "asset-section");
-  hsec.appendChild(el("h3", null, "Command & output history (last 40)"));
-  const hlist = el("div", "asset-hist");
-  hlist.appendChild(el("div", "empty", "Loading history…"));
-  hsec.appendChild(hlist);
-  box.appendChild(hsec);
-
-  overlay.classList.remove("hidden");
-  $("#asset-close").focus();
-
-  let rows = [];
-  try {
-    rows = await api(`/api/history?agent=${agent.id}&limit=40`);
-  } catch (e) {
-    hlist.innerHTML = "";
-    hlist.appendChild(el("div", "empty", "History unavailable: " + e.message));
-    return;
-  }
-  hlist.innerHTML = "";
-  if (!rows.length) {
-    hlist.appendChild(el("div", "empty", "No commands have run on this host yet."));
-    return;
-  }
-  for (const r of rows) hlist.append(historyEntry(r, false));
-}
-
-function a_mode(agent) {
-  return agent.mode || "unknown";
-}
+// The per-asset drawer is loaded by profile.js.
 
 /* --------------------------------------------------------------- procedures */
 
@@ -1377,6 +1295,7 @@ function renderInventory() {
     row.appendChild(el("span", "mode " + a.mode, a.mode));
 
     const details = el("button", "btn small", "Details");
+    details.setAttribute("aria-label", "View profile for " + a.hostname);
     const remove = el("button", "btn small ghost", a.status === "retired" ? "Purge" : "Unlink");
     remove.onclick = e => { e.stopPropagation(); openAgentRemoval(a); };
     row.append(details, remove);

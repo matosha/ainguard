@@ -5,6 +5,7 @@ pub mod backend;
 pub mod claude;
 pub mod llama;
 pub mod prompt;
+pub mod providers;
 
 use crate::blast;
 use crate::db::{AgentRow, ContextRow, InstructionRow, ResultRow, SessionRow, audit};

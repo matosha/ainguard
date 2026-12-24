@@ -10,7 +10,10 @@ For current behavior see the [operations console](docs/operations-console.md). F
 | `crates/node/web/style.css` and `console.css` | Component styles and responsive shell |
 | `crates/node/src/api/web.rs` | Embedded assets, API routing and console authorization |
 | `crates/node/src/api/web/console.rs` | Dashboard, outcome aggregates and findings |
-| `crates/node/migrations/0011_console.sql` | Operator findings schema |
+| `crates/node/web/provider.js` | Profile selection, model listing and inference tests |
+| `crates/node/web/monitoring.js` | Traffic charts, resource readings and per-agent statistics |
+| `crates/node/web/profile.js` | Asset drawer and lazily loaded command history |
+| `crates/node/migrations/0011_console.sql` through `0014_asset_profiles.sql` | Findings, provider settings, monitoring and inventory |
 
 The sidebar and favicon use [the original logo](ainguard_image.webp); the README uses a [wide rendering](docs/assets/ainguard-banner.png). Release builds embed the assets. No separate web server is required.
 

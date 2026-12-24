@@ -8,12 +8,15 @@ mod config;
 mod db;
 mod dispatch;
 mod health;
+mod monitoring;
 mod planner;
 mod prompts;
+mod resources;
 mod serve;
 mod session;
 mod state;
 mod tls;
+mod traffic;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -297,7 +300,7 @@ async fn main() -> Result<()> {
         }
         Cmd::Reject { id, note } => {
             let pool = db::connect(&config.database_url).await?;
-            let planner = state::PlannerCtx::build(&config, pool.clone())?;
+            let planner = state::PlannerCtx::build(&config, pool.clone()).await?;
             cli::reject(&pool, &planner, id, note).await
         }
 
@@ -306,7 +309,7 @@ async fn main() -> Result<()> {
             match cmd {
                 SessionCmd::Status { agent } => cli::session_status(&pool, &agent).await,
                 SessionCmd::Start { agent, recon } => {
-                    let planner = state::PlannerCtx::build(&config, pool.clone())?;
+                    let planner = state::PlannerCtx::build(&config, pool.clone()).await?;
                     cli::session_start(&pool, &planner, &agent, recon).await
                 }
                 SessionCmd::Abort { agent } => cli::session_abort(&pool, &agent).await,
@@ -332,7 +335,7 @@ async fn main() -> Result<()> {
                 },
         } => {
             let pool = db::connect(&config.database_url).await?;
-            let planner = state::PlannerCtx::build(&config, pool.clone())?;
+            let planner = state::PlannerCtx::build(&config, pool.clone()).await?;
             cli::instructions_enqueue(&pool, &planner, &agent, &cmd, timeout_secs).await
         }
     }

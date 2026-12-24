@@ -32,6 +32,8 @@ pub struct NodeConfig {
     /// Optional on-disk override for prompts/{system.md,correction.md}.
     pub prompts_dir: Option<PathBuf>,
     pub llm: LlmConfig,
+    /// Additional operator-approved endpoints. Each has independent credentials.
+    pub llm_profiles: std::collections::BTreeMap<String, LlmConfig>,
     /// Optional periodic "processes" probe fan-out.
     pub probe: ProbeConfig,
     /// Fleet-wide blast-radius controls.
@@ -253,6 +255,7 @@ impl Default for NodeConfig {
             policy_path: None,
             prompts_dir: None,
             llm: LlmConfig::default(),
+            llm_profiles: Default::default(),
             probe: ProbeConfig::default(),
             blast: crate::blast::BlastConfig::default(),
             silence: SilenceConfig::default(),

@@ -11,6 +11,23 @@ breaking changes; they will be listed here under `### Changed` or
 
 ## [Unreleased]
 
+## [0.2.0-alpha] - 2026-12-24
+
+### Added
+
+- Choose an approved provider profile, discover models and apply generation preferences without restarting. Test the saved model with a fixed prompt independent of agent tasks.
+- Inspect opt-in system profiles, inventory events, recent commands and separate planner context from Fleet.
+- Monitor node and agent traffic, process uptime, resource usage, database growth and provider-reported token counts. Review 1-hour to 30-day traffic charts and export aggregate reports.
+- Install Windows Start, Status and Stop shortcuts for an existing isolated development installation.
+
+### Changed
+
+- Apply migrations 0012–0014 for provider preferences, minute-level monitoring and latest asset profiles. Read the [upgrade notes](docs/upgrade.md) before replacing the node.
+- Refresh compatible Rust dependencies, licence notices and the pinned GitHub checkout action. Switch voluntary support to [Ko-fi](https://ko-fi.com/matosha).
+- Update the operator guides, seven fictional-data screenshots and the 24-second demonstration.
+
+## [0.1.0-alpha] - 2026-12-14
+
 - Target PostgreSQL 19 for the node, client tools and database-backed CI. Refresh Rust dependencies, including SQLx 0.9, reqwest 0.13 and rcgen 0.14.
 
 - New keys default to inventory-only Monitor. New schedules start paused and tasks require explicit scope.
@@ -18,12 +35,6 @@ breaking changes; they will be listed here under `### Changed` or
 
 - Added the operations dashboard, approval review, saved selections, bookmarkable tasks and seven-day reports.
 - Added scheduled tasks, update review scopes and persistent operator findings (migrations 0009–0011).
-
-## [0.1.0] - 2026-09-10
-
-The first public release. Everything below is new: AInguard has no earlier
-release history, and this entry describes the system as it stands rather than
-a set of changes against a prior version.
 
 ### Added
 
@@ -107,4 +118,5 @@ See [Contributing](CONTRIBUTING.md#local-checks) for current CI coverage and loc
   [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
 
 [Unreleased]: https://github.com/matosha/ainguard/commits/main
-[0.1.0]: https://github.com/matosha/ainguard/blob/main/CHANGELOG.md#010---2026-09-10
+[0.2.0-alpha]: https://github.com/matosha/ainguard/compare/v0.1.0-alpha...v0.2.0-alpha
+[0.1.0-alpha]: https://github.com/matosha/ainguard/releases/tag/v0.1.0-alpha

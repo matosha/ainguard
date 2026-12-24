@@ -32,13 +32,15 @@ async function refreshAll() {
   polling = true;
   try {
     await loadAgents();
-    const work = [loadStatus(), loadApprovals()];
+    const status = loadStatus();
+    const work = [status, loadApprovals()];
+    if (!$('#asset-overlay').classList.contains('hidden')) work.push(refreshAssetProfile());
     switch (state.currentView) {
       case 'overview': work.push(overview()); break;
       case 'task': work.push(taskDetail(state.taskId)); break;
       case 'inventory': work.push(loadProbes().then(loadProbeDetail)); break;
       case 'procedures': work.push(loadProcedures()); break;
-      case 'health': work.push(health()); break;
+      case 'health': work.push(health(),status.then(loadMonitoring)); break;
       case 'findings': work.push(loadFindings()); break;
       case 'main':
         if (state.tab === 'asks') work.push(loadAsks());
@@ -134,7 +136,58 @@ async function taskDetail(id) {
 async function health() {
   [state.outcomes,state.procedures] = await Promise.all([api('/api/outcomes'),api('/api/procedures')]);
 }
+function trafficPair(sample) {
+  return ['received','sent'].map((key,i) => {
+    const item = el('div', 'traffic-direction');
+    const rate = sample[key + '_per_second'] / 1e6;
+    const total = sample[key + '_bytes'] / 1e6;
+    const speed = rate > 0 && rate < 0.00001 ? '<0.00001' : rate.toFixed(5);
+    item.append(el('span','',i ? '↑ Outbound' : '↓ Inbound'),
+      el('strong','',speed + ' MB/s'),
+      el('span','',total.toLocaleString(undefined,{minimumFractionDigits:3,maximumFractionDigits:5}) + ' MB total'));
+    return item;
+  });
+}
+
+function renderTraffic(t) {
+  for (const id of ['traffic-summary','traffic-detail']) $('#' + id).classList.remove('hidden');
+  for (const id of ['traffic-overview','traffic-health']) {
+    const box = $('#' + id);
+    if (t) box.replaceChildren(...trafficPair(t.total));
+    else box.textContent = 'Collecting the first 5-second sample…';
+  }
+  $('#traffic-channels').replaceChildren();
+  $('#traffic-period').textContent = '';
+  if (!t) return;
+  const seconds = t.uptime_secs;
+  $('#traffic-period').textContent = 'Since start · ' + Math.floor(seconds/3600) + 'h ' + Math.floor(seconds/60)%60 + 'm ' + seconds%60 + 's';
+  for (const [label,key] of [['Agents & enrollment','fleet'],['Operator console','console'],['AI provider · HTTP bodies','ai']]) {
+    const row = el('div','traffic-channel');
+    const pair = el('div','traffic-pair');
+    pair.append(...trafficPair(t[key]));
+    row.append(el('span','',label),pair);
+    $('#traffic-channels').append(row);
+  }
+}
+
+function renderDiagnostics(d) {
+  const result = item => item ? [item.ok ? 'Success' : item.message, item.latency_ms + ' ms', new Date(item.at).toLocaleString()].join(' · ') : 'Not observed yet';
+  for (const id of ['health-ai','ai-live']) $('#' + id).classList.remove('hidden');
+  for (const id of ['health-diagnostics','settings-diagnostics']) {
+    $('#' + id).replaceChildren(
+      line('Planner cooldown',d.cooldown_secs ? d.cooldown_secs + ' s remaining' : 'Not in cooldown'),
+      line('Last inference request',result(d.last_request)),
+      line('Last manual test',result(d.last_test)));
+  }
+}
+
 function renderDefaults(s) {
+  if ('traffic' in s) renderTraffic(s.traffic);
+  if (s.diagnostics) renderDiagnostics(s.diagnostics);
+  state.hasMonitoring = s.monitoring;
+  state.traffic = s.traffic;
+  state.diagnostics = s.diagnostics;
+  if (state.currentView === 'settings' && s.provider_settings) loadProviderSettings();
   const active = state.agents.filter(a => a.status === 'active');
   const modes = ['monitor', 'passive', 'moderate', 'aggressive'];
   const counts = modes.map(m => [m,active.filter(a => a.mode === m).length]);
@@ -157,8 +210,9 @@ function renderDefaults(s) {
   );
 }
 function renderHealth() {
+  renderMonitoring();
   const enabled = state.procedures.filter(p => p.enabled).length;
-  $('#components').replaceChildren(line('Node API','Responding'),line('Database','Read successful'),line('Planner configuration',state.planner + ' · availability not tested'),line('Enabled schedules',enabled,'procedures'),line('Connected agents',connected() + ' / ' + state.agents.length,'inventory'),line('Change dispatch',state.blastPaused ? 'Paused' : 'Subject to policy'));
+  $('#components').replaceChildren(line('Node API','Responding'),line('Database','Read successful'),line('Planner configuration',state.planner + ' · configured'),line('Enabled schedules',enabled,'procedures'),line('Connected agents',connected() + ' / ' + state.agents.length,'inventory'),line('Change dispatch',state.blastPaused ? 'Paused' : 'Subject to policy'));
   const days = new Map();
   for (const r of state.outcomes) {
     if (!days.has(r.day)) days.set(r.day,[]);
@@ -166,7 +220,8 @@ function renderHealth() {
   }
   $('#trend').replaceChildren(...Array.from(days,([day,items]) => line(day,items.join(' · '))));
   if (!days.size) $('#trend').textContent = 'No instruction records in this period.';
-  lastReport = {asOf:new Date().toISOString(),connected:connected(),agents:state.agents.length,enabledSchedules:enabled,paused:state.blastPaused,outcomes:state.outcomes};
+  const monitoring = state.monitoring ? {...state.monitoring, agents:undefined} : undefined;
+  lastReport = {monitoring,traffic:state.traffic,diagnostics:state.diagnostics,asOf:new Date().toISOString(),connected:connected(),agents:state.agents.length,enabledSchedules:enabled,paused:state.blastPaused,outcomes:state.outcomes};
 }
 $('#report').onclick = () => {
   if (!lastReport) return;

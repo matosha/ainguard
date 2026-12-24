@@ -1,11 +1,9 @@
 //! Shared application state for handlers and background tasks.
 
 use crate::ca::Ca;
-use crate::config::{LlmProvider, NodeConfig};
+use crate::config::NodeConfig;
 use crate::db::Pool;
-use crate::planner::backend::LlmClient;
-use crate::planner::claude::ClaudeClient;
-use crate::planner::llama::LlamaClient;
+use crate::planner::providers::Providers;
 use ainguard_common::policy::PolicyEngine;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -19,7 +17,7 @@ pub struct PlannerCtx {
     pub pool: Pool,
     pub config: Arc<NodeConfig>,
     pub policy: Arc<PolicyEngine>,
-    pub llm: Arc<LlmClient>,
+    pub llm: Arc<Providers>,
     pub system_prompt_template: Arc<String>,
     pub correction_prompt_template: Arc<String>,
     pub ask_prompt_template: Arc<String>,
@@ -27,7 +25,7 @@ pub struct PlannerCtx {
 }
 
 impl PlannerCtx {
-    pub fn build(config: &NodeConfig, pool: Pool) -> anyhow::Result<Self> {
+    pub async fn build(config: &NodeConfig, pool: Pool) -> anyhow::Result<Self> {
         config.llm.validate_processing()?;
         let policy = match &config.policy_path {
             Some(p) => PolicyEngine::from_toml_str(
@@ -36,15 +34,7 @@ impl PlannerCtx {
             )?,
             None => PolicyEngine::from_default()?,
         };
-        let llm = match config.llm.provider {
-            LlmProvider::Llama => LlmClient::Llama(LlamaClient::new(&config.llm)),
-            LlmProvider::Claude => LlmClient::Claude(ClaudeClient::new(
-                &config.llm.claude_bin,
-                &config.llm.model,
-                config.llm.timeout_secs,
-            )?),
-        };
-        tracing::info!(backend = llm.label(), "planner backend selected");
+        let llm = Providers::load(config, &pool).await?;
         Ok(Self {
             pool,
             config: Arc::new(config.clone()),

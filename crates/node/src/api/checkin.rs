@@ -105,7 +105,8 @@ pub async fn checkin(
     let os = req.os.trim().to_ascii_lowercase();
     sqlx::query(
         "UPDATE agents SET last_seen_at = now(), hostname = $2, agent_version = $3,
-                boot_id = $4, last_ip = $5,
+                boot_id = $4, last_ip = $5, agent_uptime_secs = $7,
+                host_uptime_secs = $8, system_profile = $9,
                 os = CASE WHEN agents.os = '' AND $6 <> '' THEN $6 ELSE agents.os END
          WHERE id = $1",
     )
@@ -115,6 +116,14 @@ pub async fn checkin(
     .bind(&req.boot_id)
     .bind(peer.0.ip().to_string())
     .bind(&os)
+    .bind(req.agent_uptime_secs.and_then(|v| i64::try_from(v).ok()))
+    .bind(i64::try_from(req.uptime_secs).ok().filter(|n| *n > 0))
+    .bind(
+        req.system_profile
+            .as_ref()
+            .filter(|p| p.valid())
+            .map(sqlx::types::Json),
+    )
     .execute(&state.pool)
     .await?;
 

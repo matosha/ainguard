@@ -1,6 +1,6 @@
 //! Planner backend selection.
 //!
-//! The planner talks to exactly one `LlmClient`, chosen at startup from config:
+//! The planner talks to exactly one `LlmClient`, selected from node-approved profiles:
 //! either a local OpenAI-compatible server (`llama.cpp`) or the Claude CLI used
 //! strictly as a reasoning oracle. Both take a system + user turn and return the
 //! raw model text, which `parse_llm_response` turns into the contract. A closed
@@ -27,6 +27,24 @@ impl LlmClient {
         match self {
             LlmClient::Llama(c) => Ok(c.chat(system, user).await?),
             LlmClient::Claude(c) => c.chat(system, user).await,
+        }
+    }
+
+    pub fn cooldown(&self) -> u64 {
+        let breaker = match self {
+            Self::Llama(c) => &c.breaker,
+            Self::Claude(c) => &c.breaker,
+        };
+        breaker.check().err().unwrap_or(0)
+    }
+
+    /// Probe the selected transport without changing the planner's backoff.
+    pub async fn test(&self) -> anyhow::Result<String> {
+        let system = "Reply only with the JSON object {\"ok\":true}.";
+        let user = "Return the connection test JSON.";
+        match self {
+            Self::Llama(c) => Ok(c.invoke(system, user).await?),
+            Self::Claude(c) => c.invoke(system, user).await,
         }
     }
 
@@ -66,7 +84,7 @@ impl Breaker {
         if let Some(until) = b.open_until {
             let now = Instant::now();
             if now < until {
-                return Err((until - now).as_secs());
+                return Err((until - now).as_secs_f64().ceil() as u64);
             }
         }
         Ok(())

@@ -9,6 +9,7 @@ mod config;
 mod echo;
 mod enroll;
 mod executor;
+mod inventory;
 mod run;
 mod state;
 

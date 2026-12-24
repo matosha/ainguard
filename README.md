@@ -6,7 +6,7 @@
 
 **A self-hosted fleet maintenance and security console for homelabs and infrastructure teams.** AInguard uses an AI planner to turn maintenance questions into tasks. You choose the hosts, set the operating mode and review the results in one place.
 
-**[▶ 26-second demo · MP4, 2.4 MB](docs/assets/ainguard-demo.mp4)** · [Quick start](#start-a-local-node) · [Operator manual](docs/user-manual.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
+**[▶ 24-second demo · MP4, 1080p](docs/assets/ainguard-demo.mp4)** · [Quick start](#start-a-local-node) · [Operator manual](docs/user-manual.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
 > [!WARNING]
 > **Experimental software — Community Preview**
@@ -15,18 +15,37 @@
 >
 > AI recommendations can be wrong. Test in an isolated environment, verify that you can restore your backups, and review scheduled work before enrolling hosts. AInguard is provided without warranty and does not replace professional security oversight. See the [disclaimer and operator responsibilities](DISCLAIMER.md).
 
+## Community Preview · v0.2.0-alpha
+
+- **Fleet → Details:** inspect host and agent uptime, authenticated traffic and recent activity. Opt in on individual agents to see CPU, memory, system volume and OS details.
+- **Node health:** see inbound and outbound MB/s every five seconds, compare UTC day and month totals, and explore up to 30 days of traffic history.
+- **Settings → AI provider:** select a node-approved profile and model, test without sending fleet data and check latency and retry cooldowns.
+
+This is a **source-only prerelease**. Upgrading from v0.1.0-alpha? Read the [migration and backup instructions](docs/upgrade.md) before starting the new node.
+
 ## From a question to a maintenance decision
 
 “Which package updates are pending?” is a simple question until the answer is spread across a dozen machines. AInguard lets you review selected hosts together, see which ones returned results and record what still needs attention. You can run the console on your own infrastructure without a subscription.
 
 ![AInguard overview showing a fictional fleet, connectivity, pending decisions and recent activity](docs/assets/console-overview.png)
 
-*The screenshots and [demo video](docs/assets/ainguard-demo.mp4) use fictional data. The video highlights 24 connected agents, different update commands for Ubuntu and Fedora, and daily versus weekly schedules. Critical, Standard and Lab are names given to browser-local saved selections, not enforced priority levels.*
+*The screenshots and [demo video](docs/assets/ainguard-demo.mp4) use fictional hosts, measurements and results. The video shows an opt-in asset profile, traffic history, a local model test and an update review on two Linux hosts.*
 
 1. **Check the fleet.** Review connectivity and active sessions. A connected agent is not necessarily a healthy host.
 2. **Choose the scope.** Select eligible hosts and review the task before submitting it. Update review uses package metadata and does not install updates.
 3. **Compare the results.** Open a run to see each host’s outcome. Use Approvals to review operations that need a decision.
 4. **Record follow-up.** Track findings and supporting evidence separately from AI summaries. Export seven days of aggregate instruction counts from Node health.
+
+<details>
+<summary>See asset profiles, traffic history and AI settings</summary>
+
+![An opt-in asset profile with memory, disk space, uptime and agent identity](docs/assets/console-profile.png)
+
+![Node health showing traffic by channel, a 24-hour chart, resource readings and inference usage](docs/assets/console-health.png)
+
+![AI provider settings showing a local profile and successful diagnostic test](docs/assets/console-settings.png)
+
+</details>
 
 <details>
 <summary>See task runs and per-host results</summary>
@@ -117,6 +136,18 @@ Open **[http://127.0.0.1:8445](http://127.0.0.1:8445)** and enter the operator t
 
 New schedules, the initial hourly review, periodic probes and autonomous reassessment start disabled. Tasks require explicit targets. The default limit is one concurrent change. [Backups](docs/deployment.md#10-backups) require separate configuration.
 
+### Windows shortcuts for an existing development installation
+
+For a dedicated local test environment, run `python -I deploy/windows-local.py install` from the checkout in Windows with Python 3.11+. This copies the controller into `%LOCALAPPDATA%\AInguard\quick-test` and creates three desktop shortcuts. Repeat after updating the controller. Use `--root "C:\path\to\test"` for a different runtime directory.
+
+This helper does **not** install prerequisites, initialize databases or enroll agents. It expects `bin/ainguard-node.exe`, `bin/ainguard-agent.exe`, `node.toml`, `console-token.txt`, enrolled `agent-data/`, PostgreSQL tools under `pgsql/bin/` and a dedicated initialized `pg-data/` cluster. Keep this private directory outside Git. Use explicit `127.0.0.1` addresses and ports, with the enrolled agent pointing to the configured agent listener.
+
+- **Start** brings up PostgreSQL, the node and the agent, checks the local agent connection and opens the console. It reuses matching running processes. The LLM server is separate.
+- **Status** shows process state and, when available, console health and the last check-in. Logs are under `logs/` in the runtime directory.
+- **Stop** terminates the agent and node, then requests a fast PostgreSQL shutdown. **Let active tasks finish first.** Do not use this helper with production services or a shared database. If startup fails, some processes may remain running; check Status before retrying.
+
+The same commands work from a terminal: replace `install` with `start`, `status` or `stop`. Add `--open` to `start` to launch the browser. The controller checks saved PIDs against executable paths and refuses conflicting processes rather than taking them over.
+
 ## AI and privacy
 
 The default planner expects a local OpenAI-compatible endpoint such as llama.cpp at `http://127.0.0.1:8080`. Start a compatible model service before using AI-assisted tasks. Claude and non-loopback endpoints require `allow_external_processing = true` under `[llm]` after you review the provider’s data handling.
@@ -162,7 +193,7 @@ AInguard includes AI-generated contributions to its source code, tests, document
 
 AInguard is free and open source. You can help by [contributing code or documentation](CONTRIBUTING.md), reporting bugs or sharing your experience with the community.
 
-If you’d like to support the maintainer financially, [buy me a coffee ☕](https://buymeacoffee.com/taavu). Donations are optional. They don’t unlock features, buy priority support or influence security decisions.
+You can also [support the maintainer on Ko-fi](https://ko-fi.com/matosha). Donations are optional. They don’t unlock features, buy priority support or influence security decisions.
 
 ## Licence
 

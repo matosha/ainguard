@@ -46,11 +46,80 @@
     <form class="composer" id="compose"><strong>✦ Ask AInguard</strong><input id="prompt" required maxlength="4096" placeholder="What would you like to review?" aria-label="Task instructions"><button class="btn primary">Review task →</button></form>
     <div class="tools" id="suggestions"><button>Summarize maintenance status</button><button>Review pending updates</button></div>
     <div id="metrics" class="metrics">Loading fleet data…</div>
+    <article id="traffic-summary" class="hidden"><h2>Node traffic <a href="#health">Breakdown →</a></h2>
+      <div id="traffic-overview" class="traffic-pair"></div>
+      <small>Measured since node start · 5-second averages · Includes local console polling</small>
+    </article>
     <div class="split"><article><h2>Fleet connectivity</h2><div id="tiles"></div><div id="legend"></div><div id="sessions"></div></article><article><h2>Needs attention</h2><div id="attention"></div></article></div>
     <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
   </section>
-  <section class="workspace hidden" id="health-view"><article><h2>Node &amp; automation</h2><div id="components"></div></article><article><h2>Instruction outcomes · 7 days UTC</h2><div id="trend"></div><button id="report" class="btn">Download JSON report</button></article></section>
-  <section class="workspace hidden" id="settings-view"><article><h2>Console preferences</h2><label class="check"><input type="checkbox" id="compact"> Compact layout</label><p>Preferences and saved selections are local to this browser.</p><button id="reset-groups" class="btn">Clear saved selections</button></article><article><h2>Execution policy</h2><p id="policy"></p><div id="defaults"></div><p>Policy changes are managed on the node. Review each proposed operation before approval.</p></article></section>
+  <section class="workspace hidden" id="health-view">
+    <article id="traffic-detail" class="hidden">
+      <h2>Node traffic <small id="traffic-period"></small></h2>
+      <div id="traffic-health" class="traffic-pair"></div>
+      <div id="traffic-channels"></div>
+      <small>Decimal MB · 5-second averages · Agent and console TCP bytes (including loopback), plus AI HTTP payloads. Excludes database, CLI, packet overhead and other applications.</small>
+    </article>
+    <article id="traffic-history" class="hidden">
+      <h2>Traffic history <select id="monitor-range" aria-label="Traffic history range">
+        <option value="1">Last hour</option><option value="24">Last 24 hours</option>
+        <option value="168">Last 7 days</option><option value="720">Last 30 days</option>
+      </select></h2>
+      <div id="monitor-totals" class="traffic-pair"></div>
+      <div class="tools chart-key"><span>↓ Inbound</span><span>↑ Outbound</span><small id="chart-scale"></small></div>
+      <div id="monitor-chart" aria-label="Traffic volume by time interval"></div>
+      <div class="chart-axis"><small id="chart-start"></small><small id="chart-end"></small></div>
+      <div id="chart-value"></div>
+      <small id="history-note"></small>
+    </article>
+    <div id="monitor-resources" class="split hidden">
+      <article><h2>Resources</h2><div id="resource-values"></div><small>CPU and RAM: node process. GPU: busiest engine or device and total dedicated memory used across the host.</small></article>
+      <article><h2>Inference usage <small>Since node start</small></h2><div id="usage-values"></div><small>Includes manual tests. Token totals include only values reported by providers.</small></article>
+    </div>
+    <article id="monitor-agents" class="hidden">
+      <h2>Traffic by agent <small>Since node start</small></h2>
+      <div id="agent-usage"></div>
+      <small>Node perspective · Agent process uptime at last check-in. Enrollment and unauthenticated traffic are not attributed to an agent.</small>
+    </article>
+    <article id="health-ai" class="hidden"><h2>AI diagnostics <a href="#settings">Test inference →</a></h2><div id="health-diagnostics"></div></article>
+    <article><h2>Node &amp; automation</h2><div id="components"></div></article><article><h2>Instruction outcomes · 7 days UTC</h2><div id="trend"></div><button id="report" class="btn">Download JSON report</button></article></section>
+  <section class="workspace hidden" id="settings-view">
+    <article id="ai-settings" class="hidden">
+      <h2>AI provider <small id="ai-source"></small></h2>
+      <p id="ai-current"></p>
+      <div id="ai-live" class="hidden">
+        <div id="settings-diagnostics"></div>
+        <div class="tools"><button id="ai-test" class="btn" type="button" disabled>Test active model</button>
+        <small>One fixed JSON prompt. No fleet data or agent tasks. Provider usage may apply.</small></div>
+        <p id="ai-test-result" role="status"></p>
+      </div>
+      <form id="ai-form">
+        <fieldset disabled id="ai-controls">
+          <div class="tools ai-fields">
+            <label>Provider profile<select id="ai-profile"></select></label>
+            <label>Model ID<input id="ai-model" maxlength="256" autocomplete="off" spellcheck="false"></label>
+            <label>Timeout (seconds)<input id="ai-timeout" type="number" min="1" max="600" required></label>
+          </div>
+          <p id="ai-endpoint"></p>
+          <label class="check hidden" id="ai-consent"><input id="ai-confirm" type="checkbox"> I understand this external provider may receive task and fleet data.</label>
+          <div id="ai-http">
+            <div class="tools"><button type="button" class="btn" id="ai-discover">List models</button><select id="ai-models" class="hidden" aria-label="Available models"></select></div>
+            <details><summary>Generation settings</summary>
+              <div class="tools ai-fields">
+                <label>Temperature<input type="number" id="ai-temp" min="0" max="2" step="any" required></label>
+                <label>Maximum output tokens<input type="number" id="ai-tokens" min="1" max="65536" required></label>
+              </div>
+              <div class="tools"><label class="check"><input type="checkbox" id="ai-cache"> Request prompt caching</label><label class="check"><input type="checkbox" id="ai-thinking"> Disable thinking</label></div>
+              <small>These options use llama.cpp extensions. Leave both off for strict OpenAI-compatible services.</small>
+            </details>
+          </div>
+          <div class="tools"><button class="btn primary" type="submit">Save and apply</button><button class="btn" id="ai-reset" type="button">Restore node defaults</button><button class="btn" id="ai-reload" type="button">Reload</button></div>
+        </fieldset>
+      </form>
+      <p id="ai-feedback" role="status" aria-live="polite"></p>
+      <small>Changes apply to future AI requests across this node, including ongoing sessions. Endpoints and credentials are managed on the node. Saving does not test inference.</small>
+    </article>
+    <article><h2>Console preferences</h2><label class="check"><input type="checkbox" id="compact"> Compact layout</label><p>Preferences and saved selections are local to this browser.</p><button id="reset-groups" class="btn">Clear saved selections</button></article><article><h2>Execution policy</h2><p id="policy"></p><div id="defaults"></div><p>Policy changes are managed on the node. Review each proposed operation before approval.</p></article></section>
   <section class="workspace hidden" id="findings-view"><article><h2>Operator findings</h2><p>Record maintenance issues and their supporting evidence. Verification is an operator assessment.</p><form class="tools" id="record"><input id="issue" placeholder="Finding title" aria-label="Finding title" required maxlength="200"><select id="severity" aria-label="Severity"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select><input id="evidence" required maxlength="1000" placeholder="Affected assets and evidence" aria-label="Evidence"><button class="btn primary">Record finding</button></form></article><div class="tools"><input id="find-search" placeholder="Filter findings" aria-label="Filter findings"><label><input type="checkbox" id="include-resolved"> Include resolved</label></div><div id="issues"></div><article><h2>Planner summaries</h2><p>Latest nonempty session summary per agent. These are not verified findings.</p><div id="summaries"></div></article></section>
   <section class="workspace hidden" id="task-view"><a href="#asks">← Task runs</a><article id="run"></article></section>
   <div class="ask-modal-overlay hidden" id="ask-modal-overlay">
@@ -156,7 +225,7 @@
 </div>
 
 <div id="asset-overlay" class="overlay hidden">
-  <div class="modal wide">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="profile-title">
     <button class="modal-close" id="asset-close" type="button" aria-label="Close asset detail">✕</button>
     <div id="asset-modal"></div>
   </div>
@@ -204,6 +273,9 @@
 </div>
 
 <script src="/app.js"></script>
+<script src="/profile.js"></script>
+<script src="/provider.js"></script>
+<script src="/monitoring.js"></script>
 <script src="/console.js"></script>
 </body>
 </html>
