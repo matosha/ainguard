@@ -539,8 +539,10 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 60;
-  max-width: 420px;
+  z-index: 100;
+  max-width: min(420px, 100vw - 36px);
+  max-height: 65vh;
+  overflow: auto;
 }
 .toast {
   padding: 10px 14px;
@@ -555,7 +557,21 @@ html, body {
 .toast.toast-ok { border-left-color: var(--ok); }
 .toast.toast-bad { border-left-color: var(--bad); }
 .toast.warn { border-left-color: var(--warn); }
-.toast.fade { opacity: 0; transition: opacity 0.35s; }
+.toast.fade { opacity: 0; transform: translateX(100%); transition: opacity .3s, transform .3s ease-in; }
+.task-toast { display: flex; align-items: center; gap: 12px; line-height: 1.5; }
+.task-toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-spinner {
+  width: 16px; height: 16px; flex: none;
+  border: 2px solid var(--border); border-top-color: var(--info);
+  border-radius: 50%; animation: task-spin .75s linear infinite;
+}
+@keyframes task-spin { to { transform: rotate(360deg); } }
+.task-toast.toast-ok { background: #103c32; color: #a0f4d0; border-color: var(--ok); }
+.task-toast.toast-bad { background: #411e28; color: #ffb4b4; border-color: var(--bad); }
+.task-toast.toast-bad > span { color: var(--bad); font-weight: bold; }
+.task-reason { margin-top: 3px; white-space: pre-line; color: #ffe4e4; }
+.task-dismiss { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 5px; padding: 5px 9px; cursor: pointer; }
+.task-dismiss:hover { background: #ffffff18; }
 @keyframes toast-in {
   from { transform: translateY(8px); opacity: 0; }
   to { transform: none; opacity: 1; }
@@ -968,8 +984,12 @@ label.check, .proc-fields label.check {
   padding-top: 12px;
   border-top: 1px solid var(--border-soft);
 }
+.task-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.task-verdict > span:last-child { flex: 1 1 200px; }
+.chip-status input:disabled { margin: 0 4px 0 0; vertical-align: middle; }
 .ask-agent-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;

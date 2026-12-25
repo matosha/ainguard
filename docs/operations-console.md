@@ -1,6 +1,6 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. For v0.2.0-alpha, apply all 14 migrations, including provider settings, monitoring and asset profiles. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all 15 migrations, including `0015_task_verification.sql` for per-step goal checks. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 

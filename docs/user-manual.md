@@ -81,10 +81,9 @@ verify-phase command succeeded with `exit=0` — or the session stalls on a cap.
 The caps are `[llm] max_turns` (default 60) and `[llm] max_rejections`
 (default 3).
 
-A **one-shot** session is a different animal: created by the console's ask
-path to run exactly one instruction and closed when it resolves. It never
-enters the planner loop, so asking a question cannot kick off autonomous
-remediation.
+A **one-shot** session handles console tasks and their bounded verification
+steps. It closes when all work resolves. It never enters the autonomous
+remediation planner.
 
 ### Instructions
 
@@ -569,8 +568,8 @@ when something is wrong:
 - It is an input to the planner prompt — a wrong frame produces wrong commands.
 - It supplies the policy engine's `EvalContext`: `container` gates reboots,
   `pkg_manager` informs classification.
-- It is what the console's ask path reduces to a system type, so agents
-  sharing a frame get one shared LLM translation.
+- The task planner receives each agent's own frame alongside its reported OS.
+  Commands are not shared across agents, even on the same distribution.
 
 A frame that contradicts itself is rejected on write rather than stored. If
 you see a frame describing the wrong distro, that is a real bug, not a
@@ -685,15 +684,23 @@ This is worth being precise about, because the two look similar and are not.
 
 `ainguard-node instructions enqueue` sends **your literal command** to one agent.
 The console's **New task** form takes a **question** — "which hosts have npm
-approuter installed?" — and pushes it to the LLM once per distinct *system
-type* present in the target set (distro, version, package manager, init,
-container flag, all reduced from each agent's context frame). Agents of the
-same system type share one translation. Each returned command is then gated
+approuter installed?" — and sends it separately for each eligible asset with
+its hostname, ID, reported OS and context frame. Windows agents require the
+updated executable to use native cmd.exe instead of sh. Linux runs POSIX sh.
+Each returned command is gated
 through the node's policy engine before being enqueued per agent, so a
 translated command can be held or denied exactly like a planned one.
 
-A fresh ask gets its own one-shot session, which closes when the answer
-arrives. Answering a question never starts the autonomous remediation planner.
+The node sends task evidence (commands, bounded output, exit status and prior
+assessments) back to the configured provider for each agent separately.
+The verification checkbox is independent of process exit status: an expected
+negative can prove the goal, while exit zero can still fail it. A failed
+check can propose another command. Only policy-allowed read-only and package
+queries run automatically as follow-ups; other proposals require approval or
+are blocked. Repeated commands, unavailable verification, and the step limit
+stop the loop without marking the goal verified. The limit is four steps
+including the first, or two fixed queries for update-only reviews, subject to
+`max_turns`. Process probes and legacy results have no verification checkbox.
 
 Dashboard endpoints: `GET /api/overview`, `GET /api/outcomes`, `GET /api/findings`, `POST /api/findings` and `POST /api/findings/{id}`.
 

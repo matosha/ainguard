@@ -123,8 +123,8 @@ async function taskDetail(id) {
   if (state.taskSnapshot === snapshot && box.querySelector('progress')) return;
   state.taskSnapshot = snapshot;
   const steps = ask.targets.length;
-  const waiting = ask.targets.filter(t => ['pending','approved','dispatched','awaiting_approval'].includes(t.status)).length;
-  const failed = ask.targets.filter(failureReason).length;
+  const waiting = ask.targets.filter(t => t.verification === 'pending' || ['pending','approved','dispatched','awaiting_approval'].includes(t.status)).length;
+  const failed = ask.targets.filter(t => t.verification ? ['failed','unverified'].includes(t.verification) : failureReason(t)).length;
   const bar = el('progress');
   bar.max = steps || 1;
   bar.value = steps - waiting;

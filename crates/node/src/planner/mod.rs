@@ -98,6 +98,15 @@ pub async fn plan_next(state: &PlannerCtx, session: &SessionRow) -> anyhow::Resu
             }
         };
 
+        if !resp.done && !crate::ask_translate::command_matches(&agent.os, &resp.next_command).await
+        {
+            corrections.push(format!(
+                "Wrong platform or shell syntax. Use native commands for {}.",
+                agent.os
+            ));
+            continue;
+        }
+
         // Node-enforced done rules: done only from verify/secure, and only
         // after at least one completed verify-phase instruction.
         if resp.done {

@@ -657,6 +657,17 @@ fn detect_container() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn detect_pkg_manager() -> Option<String> {
+    std::process::Command::new("where.exe")
+        .arg("winget.exe")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|_| "winget".into())
+}
+
+#[cfg(not(windows))]
 fn detect_pkg_manager() -> Option<String> {
     for pm in ["apt-get", "dnf", "yum", "zypper", "pacman", "apk"] {
         let found = std::process::Command::new("sh")

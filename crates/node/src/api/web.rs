@@ -436,7 +436,7 @@ pub(crate) enum AskTargets {
 #[derive(Deserialize)]
 struct AskRequest {
     /// The operator's natural-language question. The LLM translates it into
-    /// per-system-type shell commands; it is never fanned out verbatim.
+    /// per-agent shell commands; it is never fanned out verbatim.
     question: String,
     #[serde(default)]
     targets: Option<AskTargets>,
@@ -493,8 +493,7 @@ pub(crate) struct AskResponse {
 
 /// Fan an operator's natural-language question out to all active agents or a
 /// selected set. The question is pushed to the LLM, which translates it into
-/// one shell command per distinct target system type (os family/version,
-/// pkg_manager, init, container from each agent's context frame). Each
+/// one shell command per agent using its reported OS and context. Each
 /// translated command is gated through the node policy engine before being
 /// enqueued per agent; dispatch still happens on the agent's next check-in
 /// (pull model).
@@ -706,7 +705,7 @@ async fn fan_out_ask(
         _ => ("ask", &state.planner.ask_prompt_template),
     };
     let update_check = mode == TaskMode::UpdateCheck;
-    // Translate the question into per-system-type commands.
+    // Translate independently for every selected asset.
     let translation = crate::ask_translate::translate_with_template(
         &state.planner,
         prompt_template,
@@ -734,29 +733,13 @@ async fn fan_out_ask(
     // command must not leave the rest of the fan-out half-created.
     let mut plan = Vec::with_capacity(targets.len());
     for (agent_id, hostname) in targets {
-        // The system type this agent was assigned at translation time. Using the
-        // translate-time fingerprint (not a fresh frame read) keeps command
-        // selection deterministic even when the agent's context frame changes
-        // between the translation and this loop.
-        let st = translation
-            .per_agent
-            .iter()
-            .find(|(id, _)| *id == agent_id)
-            .map(|(_, st)| st.clone())
-            .unwrap_or_else(|| {
-                crate::ask_translate::SystemType::from_frame(&serde_json::json!({}))
-            });
-        let tc = translation
-            .commands
-            .iter()
-            .find(|c| c.system == st)
-            .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "no_translation",
-                    "no translated command for this agent's system type",
-                )
-            })?;
+        let tc = translation.get(&agent_id).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "no_translation",
+                "no translated command for this agent's system type",
+            )
+        })?;
 
         // Re-read the frame now for policy gating: the gate should see the
         // agent's current frame, not the translate-time snapshot.
@@ -798,7 +781,7 @@ async fn fan_out_ask(
         plan.push(PlannedTarget {
             agent_id,
             hostname,
-            system: st.describe(),
+            system: tc.system.describe(),
             command: tc.command.clone(),
             purpose: tc.purpose.clone(),
             status,
@@ -1086,12 +1069,12 @@ async fn asks_list(
     let rows: Vec<AskListRow> = sqlx::query_as(
         "SELECT a.id, a.question, a.target, a.kind, a.created_by, a.created_at,
                 (SELECT count(*) FROM instructions i WHERE i.ask_id = a.id
-                   AND i.status IN ('pending','approved','dispatched','awaiting_approval')) AS open_count,
+                   AND (i.status IN ('pending','approved','dispatched','awaiting_approval') OR i.verification = 'pending')) AS open_count,
                 EXISTS (SELECT 1 FROM instructions i WHERE i.ask_id = a.id
-                        AND i.status <> 'completed' AND NOT EXISTS (
+                        AND COALESCE(i.verification NOT IN ('passed','expected'), i.status <> 'completed') AND NOT EXISTS (
                             SELECT 1 FROM instructions next WHERE next.ask_id = i.ask_id
                             AND next.agent_id = i.agent_id AND next.seq > i.seq)) AS failed,
-                EXISTS (SELECT 1 FROM instructions i WHERE i.ask_id = a.id AND i.status = 'failed') AS had_failure,
+                EXISTS (SELECT 1 FROM instructions i WHERE i.ask_id = a.id AND (i.verification = 'failed' OR (i.verification IS NULL AND i.status = 'failed'))) AS had_failure,
                 (SELECT count(DISTINCT i.agent_id) FROM instructions i WHERE i.ask_id = a.id) AS total_count
          FROM asks a
          WHERE $1 = 'all' OR a.kind = $1
@@ -1132,6 +1115,8 @@ struct AskDetailTarget {
     command: String,
     status: String,
     fresh_session: bool,
+    verification: Option<String>,
+    verification_note: Option<String>,
     decision_note: Option<String>,
     truncated: Option<bool>,
     created_at: DateTime<Utc>,
@@ -1176,6 +1161,7 @@ async fn ask_detail(
     let mut targets: Vec<AskDetailTarget> = sqlx::query_as(
         "SELECT i.id AS instruction_id, i.session_id, i.agent_id, a.hostname,
                 i.seq, i.command, i.status, s.one_shot AS fresh_session, i.decision_note, r.truncated,
+                i.verification, i.verification_note,
                 i.created_at, i.dispatched_at, i.completed_at,
                 r.exit_code, r.duration_ms, r.timed_out, r.policy_rejected,
                 r.stdout, r.stderr
@@ -1196,18 +1182,30 @@ async fn ask_detail(
     }
 
     let open = targets.iter().any(|t| {
-        matches!(
-            t.status.as_str(),
-            "pending" | "approved" | "dispatched" | "awaiting_approval"
-        )
+        t.verification.as_deref() == Some("pending")
+            || matches!(
+                t.status.as_str(),
+                "pending" | "approved" | "dispatched" | "awaiting_approval"
+            )
     });
 
     // Ordered by host, agent and sequence: the last step determines the
     // outcome for each agent, while every attempt stays visible below.
     let failed = targets
         .chunk_by(|a, b| a.agent_id == b.agent_id)
-        .any(|steps| steps.last().is_some_and(|t| t.status != "completed"));
-    let had_failure = targets.iter().any(|t| t.status == "failed");
+        .any(|steps| {
+            steps
+                .last()
+                .is_some_and(|t| match t.verification.as_deref() {
+                    Some("passed" | "expected") => false,
+                    Some(_) => true,
+                    None => t.status != "completed",
+                })
+        });
+    let had_failure = targets.iter().any(|t| {
+        t.verification.as_deref() == Some("failed")
+            || (t.verification.is_none() && t.status == "failed")
+    });
 
     Ok(axum::Json(AskDetailView {
         id,

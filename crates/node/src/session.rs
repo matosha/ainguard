@@ -235,6 +235,8 @@ async fn advance_locked(
         return Ok(());
     }
 
+    crate::verification::verify_pending(ctx, conn, session.id).await?;
+
     if session.turn_count as u32 >= ctx.config.llm.max_turns {
         stall_session(&ctx.pool, session.id, session.agent_id, "turn cap reached").await?;
         return Ok(());
@@ -250,13 +252,12 @@ async fn advance_locked(
         return Ok(());
     }
 
-    // One-shot ask sessions never enter the planner loop. If their single
-    // instruction has resolved (or never got picked up), close them; if it is
-    // still open, there is nothing for the planner to do.
+    // Task verification is separate from the autonomous patch planner.
+    // Do not close while another result is waiting for its verification.
     if session.one_shot {
         let open: Option<i64> = sqlx::query_scalar(
             "SELECT count(*) FROM instructions WHERE session_id = $1
-             AND status IN ('pending','approved','dispatched','awaiting_approval')",
+             AND (status IN ('pending','approved','dispatched','awaiting_approval') OR verification='pending')",
         )
         .bind(session.id)
         .fetch_one(&mut *conn)

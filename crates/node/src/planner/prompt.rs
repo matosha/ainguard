@@ -118,15 +118,14 @@ fn host_os_statement(host_os: &str) -> String {
 }
 
 /// The per-OS planning rules: which package managers exist on this host, how
-/// to reach the platform's native tooling from the agent's POSIX sh, and the
+/// to reach the platform's native tooling from the agent's shell, and the
 /// host's own reboot primitive. This is what stops a Windows host from being
 /// planned for with /etc/os-release and apt-get.
-fn os_rules(host_os: &str) -> String {
+pub(crate) fn os_rules(host_os: &str) -> String {
     match host_os {
         "windows" => {
             "This asset is a WINDOWS host (the agent reported it at pairing — a fact, not a guess):\n\
-             - Commands are executed on the asset through a POSIX sh (Git for Windows bash);\n\
-             Windows-native tools are reachable from it.\n\
+             - The executor uses cmd.exe /D /S /C. Use native Windows commands only, no sh, bash or Unix tools. Wrap PowerShell cmdlets; never emit bare cmdlets.\n\
              - For Windows-native work prefer `powershell.exe -NoProfile -Command \"<single-line script>\"`.\n\
              - The policy engine auto-allows these Windows queries — use them directly for recon:\n\
              `Get-CimInstance`, `Get-WmiObject`, `Get-Service`, `Get-Process`, `Get-HotFix`,\n\

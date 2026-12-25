@@ -17,6 +17,7 @@ mod session;
 mod state;
 mod tls;
 mod traffic;
+mod verification;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

@@ -126,11 +126,16 @@ pub async fn submit_result(
     )
     .await?;
 
-    // Commit any alternate with the result: a duplicate submission or a node
-    // restart must never schedule it twice. advance_session checks for open
-    // instructions before closing a shared one-shot session.
-    if transitioned > 0 && new_status == "failed" && inst.ask_id.is_some() {
-        queue_update_alternate(&state, &mut tx, &inst).await?;
+    // Durable work marker: acknowledge before inference. The session worker
+    // resumes pending checks after restart. Never retry a policy rejection.
+    if transitioned > 0 && inst.ask_id.is_some() && new_status != "rejected" {
+        sqlx::query(
+            "UPDATE instructions i SET verification = 'pending'
+                     FROM asks q WHERE i.id=$1 AND q.id=i.ask_id AND q.kind='ask'",
+        )
+        .bind(inst.id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
 
@@ -151,57 +156,72 @@ pub async fn submit_result(
     }))
 }
 
-async fn queue_update_alternate(
-    state: &AppState,
+pub(crate) async fn queue_follow_up(
+    ctx: &crate::state::PlannerCtx,
     conn: &mut sqlx::PgConnection,
     inst: &InstructionRow,
-) -> Result<(), sqlx::Error> {
+    proposed: &str,
+    update_check: bool,
+) -> Result<String, sqlx::Error> {
     use crate::ask_translate::{SystemType, alternate_update_query, gate_command};
     use ainguard_common::contract::Risk;
     use ainguard_common::policy::{Decision, Mode};
 
-    // One alternate per host and task. Never replay operator commands or
-    // retry policy refusals, aborted sessions, or retired agents.
+    // Re-check the live policy inputs after inference. Never resurrect an
+    // aborted session, retired agent or superseded step.
     let row: Option<(String, String, serde_json::Value)> = sqlx::query_as(
         "SELECT a.os, a.mode, COALESCE(c.frame, '{}'::jsonb)
          FROM sessions s JOIN agents a ON a.id = s.agent_id
          LEFT JOIN asset_context c ON c.agent_id = a.id
          WHERE s.id = $1 AND s.completed_at IS NULL AND a.status = 'active'
-           AND EXISTS (SELECT 1 FROM asks WHERE id = $2 AND update_check)
            AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.ask_id = $2
-                           AND i.agent_id = a.id AND i.id <> $3)
-         FOR UPDATE OF s",
+                           AND i.agent_id = a.id AND i.seq > $3)
+         FOR UPDATE OF s, a",
     )
     .bind(inst.session_id)
     .bind(inst.ask_id)
-    .bind(inst.id)
+    .bind(inst.seq)
     .fetch_optional(&mut *conn)
     .await?;
     let Some((os, mode, frame)) = row else {
-        return Ok(());
+        return Ok("No longer active or superseded.".into());
     };
     let mut system = SystemType::from_frame(&frame);
     system.platform = os.trim().to_ascii_lowercase();
-    let Some(command) = alternate_update_query(&system, &inst.command) else {
-        return Ok(());
+    let command = if update_check {
+        // Never run arbitrary model output for an update-only task.
+        let Some(fixed) = alternate_update_query(&system, &inst.command) else {
+            return Ok("No fixed alternate available.".into());
+        };
+        fixed
+    } else {
+        proposed
     };
+    if !crate::ask_translate::command_matches(&system.platform, command).await {
+        return Ok("Follow-up rejected: wrong platform or invalid shell syntax.".into());
+    }
     let mode = Mode::parse(&mode).unwrap_or(Mode::Monitor);
     if mode == Mode::Monitor {
-        return Ok(());
+        return Ok("Agent is now monitor-only.".into());
     }
-    let (status, risk) = match gate_command(&state.planner, command, mode, &frame) {
+    let (status, risk) = match gate_command(ctx, command, mode, &frame) {
         Decision::Allow {
             risk: risk @ (Risk::ReadOnly | Risk::PkgQuery),
         } => ("pending", risk),
-        Decision::RequiresApproval { risk, .. } => ("awaiting_approval", risk),
-        _ => return Ok(()),
+        Decision::Deny { reason, .. } => return Ok(format!("Follow-up blocked: {reason}")),
+        Decision::RequiresApproval { risk, .. } | Decision::Allow { risk } => {
+            if ctx.config.blast.paused {
+                return Ok("Change work is paused.".into());
+            }
+            ("awaiting_approval", risk)
+        }
     };
     let id = uuid::Uuid::new_v4();
     sqlx::query(
         "INSERT INTO instructions (id, session_id, agent_id, seq, phase, command, purpose,
                                   llm_risk, effective_risk, status, timeout_secs, ask_id)
-         SELECT $1,$2,$3,COALESCE(MAX(seq),0)+1,'assess',$4,'Alternate update query',
-                'pkg_query',$5,$6,$7,$8 FROM instructions WHERE session_id = $2",
+         SELECT $1,$2,$3,COALESCE(MAX(seq),0)+1,'verify',$4,'Verify original task goal',
+                'unknown',$5,$6,$7,$8 FROM instructions WHERE session_id = $2",
     )
     .bind(id)
     .bind(inst.session_id)
@@ -219,10 +239,15 @@ async fn queue_update_alternate(
         Some(inst.agent_id),
         Some(inst.session_id),
         Some(id),
-        "instruction.update_alternate",
+        if update_check {
+            "instruction.update_alternate"
+        } else {
+            "instruction.verification_follow_up"
+        },
         serde_json::json!({"previous": inst.id, "status": status}),
     )
-    .await
+    .await?;
+    Ok(format!("Follow-up: {}.", status.replace('_', " ")))
 }
 
 fn truncate_utf8(s: &mut String, max: usize) {
