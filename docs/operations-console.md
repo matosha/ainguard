@@ -63,6 +63,8 @@ Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>
 
 No subscriptions are enabled by default. Configure `intelligence_sources = { vendor = "https://example.org/advisories.atom" }` at the top of node.toml, substitute an administrator-approved URL, and restart. The node fetches at startup, hourly, or on **Sync now**. Only configure trusted destinations; redirects are refused. Each source must fit in one page (8 MiB, 5,000 IDs, no pagination). **Sources & import** also accepts pasted documents up to 1 MiB. Names prefixed `manual:` distinguish imports. Do not put credentials in the feed name or content.
 
+**Sync now · ENISA EUVD exploited vulnerabilities** makes one request to `https://euvdservices.enisa.europa.eu/api/exploitedvulnerabilities`. It fetches the latest entries only, not the entire database. The import form also accepts this exact URL or the response JSON. CVE aliases link records to other sources; records without CVEs retain their EUVD ID. EUVD EPSS values are percentages. A populated `exploitedSince` marks known exploitation, not necessarily inclusion in CISA KEV. Review product mappings manually. For hourly refresh configure this URL under `intelligence_sources` with the name `"ENISA EUVD exploited"`.
+
 Supported inputs: RSS items, Atom entries, CISA KEV JSON, NVD 2.0 vulnerability results (English text and CVSS), FIRST EPSS JSON and normalized records such as this fictional example:
 
 ```json

@@ -19,6 +19,13 @@ async function importIntel(source,document) {
   toast(`${r.records} records processed. No tasks dispatched.`,'ok');
   intelReload();
 }
+$('#intel-enisa').onclick=async e=>{
+  const button=e.currentTarget;
+  button.disabled=true;
+  try {await importIntel('https://euvdservices.enisa.europa.eu/api/exploitedvulnerabilities');}
+  catch(err){toast(err.message,'bad');}
+  finally {button.disabled=false;}
+};
 $('#intel-import').onsubmit=async e=>{
   e.preventDefault();const f=e.currentTarget;
   try {await importIntel(f.querySelector('input').value,f.querySelector('textarea').value);f.reset();}

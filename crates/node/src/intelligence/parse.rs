@@ -10,6 +10,9 @@ use std::sync::LazyLock;
 static CVE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)\bCVE-\d{4}-\d{4,19}\b").unwrap());
 
+static EUVD: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^EUVD-[0-9]{4}-[0-9]{1,19}$").unwrap());
+
 #[derive(Debug, Default, Serialize)]
 pub(super) struct Report {
     pub id: String,
@@ -35,6 +38,7 @@ fn clean(s: &str, n: usize) -> String {
 fn insert(out: &mut BTreeMap<String, Report>, mut r: Report) {
     r.id = clean(&r.id, 96).to_ascii_uppercase();
     if !(CVE.find(&r.id).is_some_and(|m| m.as_str() == r.id)
+        || EUVD.is_match(&r.id)
         || (r.id.starts_with("ADV-")
             && r.id.len() > 4
             && r.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')))
@@ -119,6 +123,42 @@ fn xml(text: &str, source: &str, out: &mut BTreeMap<String, Report>) -> Result<(
     }
     Ok(())
 }
+fn euvd(row: &Value, id: &str, out: &mut BTreeMap<String, Report>) {
+    let text = |key: &str| row[key].as_str().unwrap_or_default().trim();
+    let mut ids: Vec<_> = CVE
+        .find_iter(text("aliases"))
+        .take(64)
+        .map(|m| m.as_str())
+        .collect();
+    if ids.is_empty() {
+        ids.push(id);
+    }
+    let description = clean(text("description"), 3000);
+    // EUVD reports EPSS as a percentage, even for values below 1%.
+    let epss = row["epss"]
+        .as_f64()
+        .filter(|x| (0.0..=100.0).contains(x))
+        .map(|x| x / 100.0);
+    for alias in ids {
+        insert(
+            out,
+            Report {
+                id: alias.into(),
+                title: format!("{id} · {}", clean(&description, 120)),
+                description: description.clone(),
+                published: text("datePublished").into(),
+                link: format!("https://euvd.enisa.europa.eu/vulnerability/{id}"),
+                cvss: row["baseScore"]
+                    .as_f64()
+                    .filter(|x| (0.0..=10.0).contains(x)),
+                epss,
+                kev: !text("exploitedSince").is_empty(),
+                ..Default::default()
+            },
+        );
+    }
+}
+
 fn json(text: &str, out: &mut BTreeMap<String, Report>) -> Result<()> {
     let v: Value = serde_json::from_str(text)?;
     let rows = v
@@ -130,6 +170,10 @@ fn json(text: &str, out: &mut BTreeMap<String, Report>) -> Result<()> {
         .map(Vec::as_slice)
         .unwrap_or_else(|| std::slice::from_ref(&v))
     {
+        if let Some(id) = row["id"].as_str().filter(|id| EUVD.is_match(id)) {
+            euvd(row, id, out);
+            continue;
+        }
         let n = if row["cve"].is_object() {
             &row["cve"]
         } else {
@@ -196,6 +240,18 @@ pub(super) fn parse(text: &str, source: &str) -> Result<Vec<Report>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn euvd_correlates_aliases_and_converts_percentages() {
+        let records = parse(r#"[{"id":"EUVD-2026-12345","aliases":"GHSA-example\nCVE-2026-12345\nCVE-2026-12346\n","exploitedSince":"Dec 2, 2026","baseScore":9.1,"epss":0.87,"description":"Example"},{"id":"EUVD-2026-12347","epss":74.63}]"#, "enisa").unwrap();
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0].id, "CVE-2026-12345");
+        assert!(records[1].kev);
+        assert_eq!(records[1].cvss, Some(9.1));
+        assert!((records[1].epss.unwrap() - 0.0087).abs() < 1e-10);
+        assert_eq!(records[2].id, "EUVD-2026-12347");
+        assert!(!records[2].kev);
+        assert!((records[2].epss.unwrap() - 0.7463).abs() < 1e-10);
+    }
     #[test]
     fn feeds_are_data() {
         let doc = "<rss><item><title>A CVE-2026-1234</title><description>CVE-2026-1234 CVE-2026-5678</description></item></rss>";

@@ -43,6 +43,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
+const ENISA_EXPLOITED: &str = "https://euvdservices.enisa.europa.eu/api/exploitedvulnerabilities";
 const MAX_FEED: usize = 8 * 1024 * 1024;
 fn invalid(reason: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "advisory_input", reason)
@@ -114,11 +115,22 @@ pub async fn ingest(
     State(s): State<AppState>,
     Json(input): Json<Import>,
 ) -> Result<Json<Value>, ApiError> {
-    let count = if let Some(doc) = input.document {
+    let document = input.document.as_deref().map(str::trim);
+    // Only the literal built-in endpoint or administrator-configured feeds may be fetched.
+    let count = if document == Some(ENISA_EXPLOITED)
+        || (document.is_none() && input.source == ENISA_EXPLOITED)
+    {
+        refresh(&s, "ENISA EUVD exploited", ENISA_EXPLOITED).await?
+    } else if let Some(doc) = document {
+        if doc.starts_with("https://") || doc.starts_with("http://") {
+            return Err(invalid(
+                "Paste feed contents, use the ENISA exploited feed URL, or configure this endpoint in node.toml.",
+            ));
+        }
         if input.source.trim().is_empty() || input.source.len() > 80 || doc.len() > 1024 * 1024 {
             return Err(invalid("Provide a source name and a document up to 1 MiB."));
         }
-        store(&s.pool, &format!("manual:{}", input.source.trim()), &doc).await?
+        store(&s.pool, &format!("manual:{}", input.source.trim()), doc).await?
     } else {
         let url = s
             .config
