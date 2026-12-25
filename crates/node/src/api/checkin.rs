@@ -103,10 +103,19 @@ pub async fn checkin(
     // the column existed. An agent that genuinely reports "" never blanks a
     // populated row.
     let os = req.os.trim().to_ascii_lowercase();
+    use ainguard_common::software::Report;
+    let (replace_inventory, snapshot) = match &req.software {
+        Some(Report::Snapshot(snapshot)) if snapshot.valid() => {
+            (true, Some(sqlx::types::Json(snapshot)))
+        }
+        Some(_) => (false, None),
+        None => (true, None),
+    };
     sqlx::query(
         "UPDATE agents SET last_seen_at = now(), hostname = $2, agent_version = $3,
                 boot_id = $4, last_ip = $5, agent_uptime_secs = $7,
                 host_uptime_secs = $8, system_profile = $9,
+                software_inventory = CASE WHEN $10 THEN $11 ELSE software_inventory END,
                 os = CASE WHEN agents.os = '' AND $6 <> '' THEN $6 ELSE agents.os END
          WHERE id = $1",
     )
@@ -124,6 +133,8 @@ pub async fn checkin(
             .filter(|p| p.valid())
             .map(sqlx::types::Json),
     )
+    .bind(replace_inventory)
+    .bind(snapshot)
     .execute(&state.pool)
     .await?;
 

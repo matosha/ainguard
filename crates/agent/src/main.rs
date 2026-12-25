@@ -11,6 +11,7 @@ mod enroll;
 mod executor;
 mod inventory;
 mod run;
+mod software;
 mod state;
 
 use clap::{Parser, Subcommand};

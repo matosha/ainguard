@@ -1,0 +1,82 @@
+//! Opt-in measured software inventory. No executable paths, arguments, PIDs,
+//! remote peers or usernames are sent over the wire.
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Report {
+    Unchanged,
+    Snapshot(Inventory),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct Inventory {
+    #[serde(default)]
+    pub collected_at: chrono::DateTime<chrono::Utc>,
+    pub programs: Vec<Program>,
+    pub listeners: Vec<Listener>,
+    pub partial: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Program {
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub publisher: String,
+    pub source: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Listener {
+    pub process: String,
+    pub tcp_port: u16,
+    pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    SystemPackage,
+    NonOs,
+    Unknown,
+}
+
+fn safe(text: &str) -> bool {
+    text.len() <= 256 && !text.chars().any(char::is_control)
+}
+
+impl Program {
+    pub fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && [&self.name, &self.version, &self.publisher, &self.source]
+                .iter()
+                .all(|s| safe(s))
+    }
+}
+impl Listener {
+    pub fn valid(&self) -> bool {
+        self.tcp_port != 0
+            && !self.process.trim().is_empty()
+            && safe(&self.process)
+            && self.package.as_deref().is_none_or(safe)
+    }
+}
+impl Inventory {
+    pub const MAX_PROGRAMS: usize = 5000;
+    pub const MAX_LISTENERS: usize = 256;
+    pub const MAX_BYTES: usize = 512 * 1024;
+    pub fn valid(&self) -> bool {
+        self.programs.len() <= Self::MAX_PROGRAMS
+            && self.listeners.len() <= Self::MAX_LISTENERS
+            && self.programs.iter().all(Program::valid)
+            && self.listeners.iter().all(Listener::valid)
+            && serde_json::to_vec(self).is_ok_and(|v| v.len() <= Self::MAX_BYTES)
+    }
+}
+
+/// The exact read-only query is shared by the planner and both policy gates.
+/// Do not generalize this to arbitrary registry reads.
+pub const WINDOWS_PROGRAMS: &str = r#"powershell.exe -NoProfile -Command "Get-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName | Select-Object DisplayName,DisplayVersion,Publisher | Sort-Object DisplayName | ConvertTo-Csv -NoTypeInformation""#;

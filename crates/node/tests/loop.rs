@@ -203,6 +203,7 @@ fn make_csr() -> (rcgen::KeyPair, String) {
 
 fn checkin_request(boot_id: &str) -> CheckinRequest {
     CheckinRequest {
+        software: None,
         hostname: "itest-host".into(),
         boot_id: boot_id.into(),
         uptime_secs: 42,
@@ -370,12 +371,23 @@ async fn enroll_checkin_dispatch_result_round_trip() {
     let tls = client_tls(&fx.ca_pem, &enrolled.agent_cert_pem, &key_pem);
 
     // --- 3. a fresh agent has no work --------------------------------------
+    use ainguard_common::software::{Inventory, Listener, Origin, Report};
+    let mut first = checkin_request("itest-boot-1");
+    first.software = Some(Report::Snapshot(Inventory {
+        listeners: vec![Listener {
+            process: "nginx".into(),
+            tcp_port: 80,
+            origin: Origin::SystemPackage,
+            package: Some("nginx".into()),
+        }],
+        ..Inventory::default()
+    }));
     let (status, body) = https_post(
         fx.agent_addr,
         tls.clone(),
         "localhost",
         CHECKIN_PATH,
-        &serde_json::to_string(&checkin_request("itest-boot-1")).unwrap(),
+        &serde_json::to_string(&first).unwrap(),
     )
     .await
     .expect("checkin");
@@ -405,6 +417,30 @@ async fn enroll_checkin_dispatch_result_round_trip() {
     .await
     .unwrap();
     assert_eq!(snapshot, (42, "test-arch".into()));
+    for (report, expected) in [
+        (Some(Report::Unchanged), Some("nginx".to_owned())),
+        (None, None),
+    ] {
+        first.software = report;
+        let (status, _) = https_post(
+            fx.agent_addr,
+            tls.clone(),
+            "localhost",
+            CHECKIN_PATH,
+            &serde_json::to_string(&first).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, 200);
+        let name: Option<String> = sqlx::query_scalar(
+            "SELECT software_inventory #>> '{listeners,0,process}' FROM agents WHERE id=$1",
+        )
+        .bind(agent_id.0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(name, expected);
+    }
     pool.close().await;
 
     // --- 4. operator enqueues a command (LLM-free path) --------------------

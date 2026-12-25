@@ -14,6 +14,7 @@ mod prompts;
 mod resources;
 mod serve;
 mod session;
+mod software;
 mod state;
 mod tls;
 mod traffic;

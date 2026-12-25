@@ -165,7 +165,14 @@ pub async fn verify_pending(
              WHERE i.ask_id=$1 AND i.agent_id=$2 AND i.seq <= $3 ORDER BY i.seq")
             .bind(inst.ask_id).bind(inst.agent_id).bind(inst.seq).fetch_all(&mut *conn).await?;
         let verdict = match Asset::new(inst.agent_id, &hostname, &os, &frame) {
-            Ok(asset) => assess(ctx, &asset, &question, update, &history).await,
+            Ok(mut asset) => {
+                if let Some(snapshot) =
+                    crate::software::context(&mut *conn, inst.agent_id, &question).await?
+                {
+                    asset.data["measured_software"] = snapshot;
+                }
+                assess(ctx, &asset, &question, update, &history).await
+            }
             Err(e) => Err(e.to_string()),
         };
         let mut tx = conn.begin().await?;

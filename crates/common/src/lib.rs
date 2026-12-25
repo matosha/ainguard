@@ -7,3 +7,4 @@ pub mod mergepatch;
 pub mod policy;
 pub mod protocol;
 pub mod schema;
+pub mod software;

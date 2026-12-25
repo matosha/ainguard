@@ -9,6 +9,10 @@ async fn model(Json(body): Json<Value>) -> Json<Value> {
         serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
     let asset = &input["asset"];
     assert_eq!(asset["hostname"], asset["context"]["role"]);
+    assert_eq!(
+        asset["hostname"],
+        asset["measured_software"]["tcp_listeners"][0]["process"]
+    );
     let reply = if let Some(history) = input["history"].as_array() {
         assert_eq!(input["original_goal"], "Identify the OS");
         assert_eq!(asset["hostname"], "first");
@@ -25,7 +29,17 @@ async fn model(Json(body): Json<Value>) -> Json<Value> {
             "second" => "uname -a",
             _ => {
                 assert_eq!(asset["reported_os"], "windows");
-                "systeminfo"
+                if input["operator_question"] == "List installed programs" {
+                    assert!(
+                        body["messages"][0]["content"]
+                            .as_str()
+                            .unwrap()
+                            .contains("WINDOWS_PROGRAMS")
+                    );
+                    "WINDOWS_PROGRAMS"
+                } else {
+                    "systeminfo"
+                }
             }
         };
         json!({"analysis":"OS", "phase":"assess", "next_command":cmd, "purpose":"OS", "risk":"read_only", "done":false,"summary":""})
@@ -67,6 +81,8 @@ async fn isolated_translation_and_verified_follow_up() -> anyhow::Result<()> {
             .bind(json!({"role":name}))
             .execute(&pool)
             .await?;
+        sqlx::query("UPDATE agents SET software_inventory=$2 WHERE id=$1").bind(id)
+            .bind(json!({"programs":[],"partial":false,"listeners":[{"process":name,"tcp_port":8080,"origin":"non_os"}]})).execute(&pool).await?;
         agents.push((id, name.to_string()));
     }
     let commands = translate_with_template(
@@ -80,6 +96,18 @@ async fn isolated_translation_and_verified_follow_up() -> anyhow::Result<()> {
     assert_eq!(commands[&agents[0].0].command, "uname -s");
     assert_eq!(commands[&agents[1].0].command, "uname -a");
     assert_eq!(commands[&agents[2].0].command, "systeminfo");
+    let inventory = translate_with_template(
+        &ctx,
+        &ctx.ask_prompt_template,
+        "List installed programs",
+        &agents[2..],
+        false,
+    )
+    .await?;
+    assert_eq!(
+        inventory[&agents[2].0].command,
+        ainguard_common::software::WINDOWS_PROGRAMS
+    );
     let agent = agents[0].0;
     let mut tx = pool.begin().await?;
     let session: Uuid =

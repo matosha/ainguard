@@ -1284,6 +1284,7 @@ struct ProfileFacts {
     agent_uptime_secs: Option<i64>,
     host_uptime_secs: Option<i64>,
     system_profile: Option<serde_json::Value>,
+    software_inventory: Option<serde_json::Value>,
     completed: i64,
     failed: i64,
     awaiting_approval: i64,
@@ -1363,7 +1364,7 @@ async fn agent_detail(
     };
     // Do not send detailed hardware or activity for the entire fleet on each poll.
     let facts = sqlx::query_as::<_,ProfileFacts>(
-        "SELECT a.created_at AS enrolled_at,a.agent_uptime_secs,a.host_uptime_secs,a.system_profile,
+        "SELECT a.created_at AS enrolled_at,a.agent_uptime_secs,a.host_uptime_secs,a.system_profile,a.software_inventory,
                 totals.completed,totals.failed,totals.awaiting_approval
          FROM agents a CROSS JOIN LATERAL (
             SELECT count(*) FILTER(WHERE status='completed') AS completed,

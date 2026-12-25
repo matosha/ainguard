@@ -113,7 +113,7 @@ category = "user_mgmt"
 action = "deny"
 
 # ------------------------------------------------------- Windows-specific denies
-# A Windows agent executes through a POSIX sh (Git for Windows), so native
+# A Windows agent executes using native Windows interpreters, so native
 # binaries (shutdown, schtasks, net, reg, sc, winget) and PowerShell are all
 # reachable from commands. Deny the same operation classes as the Linux list.
 
@@ -368,6 +368,15 @@ risk = "pkg_query"
 [[rule]]
 name = "classify-reg-query"
 pattern = '\breg\s+query\b'
+category = "recon_readonly"
+action = "classify"
+risk = "read_only"
+
+# Only the fixed uninstall inventory pipeline. No arbitrary registry paths,
+# redirections, additional commands or Export-Csv destinations.
+[[rule]]
+name = "classify-windows-program-inventory"
+pattern = '''^powershell\.exe -NoProfile -Command "Get-ItemProperty -Path 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*','HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*' -ErrorAction SilentlyContinue \| Where-Object DisplayName \| Select-Object DisplayName,DisplayVersion,Publisher \| Sort-Object DisplayName \| ConvertTo-Csv -NoTypeInformation"$'''
 category = "recon_readonly"
 action = "classify"
 risk = "read_only"
