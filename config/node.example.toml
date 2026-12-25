@@ -24,6 +24,8 @@ listen_web = "127.0.0.1:8445"
 
 # Idle poll cadence advertised to agents (seconds).
 poll_interval_secs = 300
+# 1–365 continuous quiet days before flagging a dormancy review candidate.
+usage_dormancy_days = 30
 # Poll cadence while a session is mid-planning (burst loop).
 planning_poll_secs = 5
 # Optional autonomous reassessment. 0 leaves new work to manual tasks and

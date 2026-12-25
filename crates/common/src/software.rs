@@ -25,6 +25,24 @@ pub struct Program {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub publisher: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub signals: std::collections::BTreeSet<Signal>,
+}
+
+/// Absence of signals is not evidence that a package is unused. Tracked
+/// denotes an application whose executables could be associated locally.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Signal {
+    Tracked,
+    Running,
+    Tcp,
+    UnixSocket,
+    Scheduled,
+    ServiceEnabled,
+    ServiceDisabled,
+    Dependency,
+    LoadedLibrary,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]

@@ -113,6 +113,10 @@ main { width:100%; max-width:1500px; }
 #asset-modal .asset-host { font-size:19px; margin:0; overflow-wrap:anywhere; }
 .profile-body { overflow:auto; min-height:0; scrollbar-gutter:stable; padding-right:8px; }
 .profile-navigation { gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
+.usage-row { border-bottom:1px solid var(--border); padding:8px 0; overflow-wrap:anywhere; }
+.usage-row summary { display:flex; flex-wrap:wrap; align-items:center; gap:10px; cursor:pointer; }
+.usage-row summary strong { flex:1 1 180px; }
+.usage-row .btn { margin:10px 0; }
 .software-tools { flex-wrap:wrap; gap:8px; }
 .software-tools input { flex:1 1 240px; min-width:0; }
 .software-list table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; }

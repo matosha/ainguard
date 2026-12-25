@@ -78,6 +78,7 @@ mod tests {
         for n in 0..100 {
             data.programs.push(Program {
                 name: format!("pkg-{n}"),
+                signals: Default::default(),
                 version: "1".into(),
                 source: "dpkg".into(),
                 publisher: String::new(),
@@ -85,6 +86,7 @@ mod tests {
         }
         data.programs.push(Program {
             name: "nginx".into(),
+            signals: Default::default(),
             version: "2".into(),
             source: "dpkg".into(),
             publisher: String::new(),

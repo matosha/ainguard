@@ -22,6 +22,8 @@ pub struct NodeConfig {
     pub web_token: Option<String>,
     /// Idle poll cadence advertised to agents.
     pub poll_interval_secs: u64,
+    /// Continuous quiet observation window before suggesting a removal review.
+    pub usage_dormancy_days: u32,
     /// Poll cadence while a session is mid-planning (burst loop).
     pub planning_poll_secs: u64,
     /// Re-assess cadence: a new session is started this many seconds after
@@ -250,6 +252,7 @@ impl Default for NodeConfig {
             listen_web: None,
             web_token: None,
             poll_interval_secs: 300,
+            usage_dormancy_days: 30,
             planning_poll_secs: 5,
             session_interval_secs: 0,
             policy_path: None,

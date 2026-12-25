@@ -26,6 +26,7 @@ mod console;
 /// target-resolution helpers in this file.
 pub mod procedures_mod;
 mod providers;
+mod usage;
 
 /// Embedded SPA assets (index.html, style.css, app.js).
 #[derive(RustEmbed)]
@@ -46,6 +47,7 @@ pub fn web_router(state: AppState) -> Router {
         .route("/provider/models", post(providers::models))
         .route("/provider/test", post(providers::test))
         .route("/overview", get(console::overview))
+        .route("/usage", get(usage::list))
         .route("/outcomes", get(console::outcomes))
         .route("/findings", get(console::list).post(console::create))
         .route("/findings/{id}", post(console::advance))
