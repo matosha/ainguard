@@ -8,8 +8,30 @@ $paths = @(
   'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 $apps = @(Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | Where-Object DisplayName)
+# Only boolean associations leave the machine; paths and arguments stay local.
+$running = @()
+$services = @()
+$scheduled = @()
+try {
+  $running = @(Get-Process | ForEach-Object { if ($_.Path) { $_.Path } })
+  $services = @(Get-CimInstance Win32_Service -Property PathName,StartMode -ErrorAction Stop)
+  $scheduled = @(Get-ScheduledTask -ErrorAction Stop | Where-Object State -ne Disabled | ForEach-Object { $_.Actions.Execute } | Where-Object { $_ })
+} catch { $partial = $true }
 $programs = @(foreach ($app in $apps) {
-  @{name=[string]$app.DisplayName;version=[string]$app.DisplayVersion;publisher=[string]$app.Publisher;source='registry'}
+  $signals = @()
+  if ($app.InstallLocation -and $app.InstallLocation.Length -gt 3) {
+    $root = $app.InstallLocation.TrimEnd('\') + '\'
+    $signals += 'tracked'
+    if ($running | Where-Object { $_.StartsWith($root,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1) { $signals += 'running' }
+    if ($scheduled | Where-Object { $_.TrimStart([char]34).StartsWith($root,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1) { $signals += 'scheduled' }
+    foreach ($svc in $services) {
+      if ($svc.PathName -and $svc.PathName.TrimStart([char]34).StartsWith($root,[StringComparison]::OrdinalIgnoreCase)) {
+        if ($svc.StartMode -eq 'Disabled') { $signals += 'service_disabled' }
+        elseif ($svc.StartMode -eq 'Auto') { $signals += 'service_enabled' }
+      }
+    }
+  }
+  @{name=[string]$app.DisplayName;version=[string]$app.DisplayVersion;publisher=[string]$app.Publisher;source='registry';signals=$signals}
 })
 if (!$programs.Count) {
   $partial = $true
@@ -30,7 +52,10 @@ try {
         $_.InstallLocation -and $_.InstallLocation.Length -gt 3 -and
         $proc.Path.StartsWith($_.InstallLocation.TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase)
       } | Sort-Object { $_.InstallLocation.Length } -Descending | Select-Object -First 1
-      if ($match) { $origin = 'non_os'; $package = [string]$match.DisplayName }
+      if ($match) {
+        $origin = 'non_os'; $package = [string]$match.DisplayName
+        foreach ($program in $programs) { if ($program.name -eq $package) { $program.signals += 'tcp' } }
+      }
     }
     @{process=[string]$proc.ProcessName;tcp_port=[int]$socket.LocalPort;origin=$origin;package=$package}
   })

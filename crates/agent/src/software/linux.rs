@@ -1,7 +1,8 @@
 //! Join local TCP LISTEN socket inodes to visible process FDs. Reading only
 //! /proc/net would incorrectly attribute host sockets to host-network containers.
 use super::*;
-use ainguard_common::software::Origin;
+use ainguard_common::software::{Origin, Signal};
+mod usage;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -51,6 +52,7 @@ impl Manager {
                     name: name.into(),
                     version: version.into(),
                     publisher: String::new(),
+                    signals: Default::default(),
                     source: source.into(),
                 });
             }
@@ -202,7 +204,23 @@ pub(super) async fn collect() -> Inventory {
             package,
         });
     }
-    data
+    let mut snapshot = tokio::task::spawn_blocking(move || {
+        usage::observe(&mut data);
+        data
+    })
+    .await
+    .unwrap_or_else(|_| Inventory {
+        partial: true,
+        ..Default::default()
+    });
+    for listener in &snapshot.listeners {
+        if let Some(pkg) = &listener.package {
+            for app in snapshot.programs.iter_mut().filter(|p| &p.name == pkg) {
+                app.signals.insert(Signal::Tcp);
+            }
+        }
+    }
+    snapshot
 }
 
 #[cfg(test)]

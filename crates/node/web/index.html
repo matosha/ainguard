@@ -31,6 +31,7 @@
 <a class="wordmark" href="#overview"><img src="/ainguard_image.webp" width="48" height="48" alt="">AInguard</a>
 <small>Workspace</small><a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Overview</a>
 <a href="#inventory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3z M12 16v4m-5 0h10"/></svg>Fleet</a>
+<a href="#usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg>Software usage</a>
 <a href="#findings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 20H2z M12 9v4m0 3v1"/></svg>Findings</a>
 <a href="#asks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 4-5m3 3h8M4 16l2 2 4-5m3 3h8"/></svg>Tasks</a>
 <a href="#approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Approvals<span id="pending"></span></a>
@@ -52,6 +53,13 @@
     </article>
     <div class="split"><article><h2>Fleet connectivity</h2><div id="tiles"></div><div id="legend"></div><div id="sessions"></div></article><article><h2>Needs attention</h2><div id="attention"></div></article></div>
     <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
+  </section>
+  <section class="workspace hidden" id="usage-view">
+    <article><h2>Software usage</h2><p id="usage-info"></p>
+      <form class="tools" id="usage-search"><input aria-label="Search software usage" id="usage-q" placeholder="Asset, program or version"><select id="usage-state" aria-label="Usage state"><option value="">All states</option></select><button class="btn primary">Search</button></form>
+      <p class="hint">Enable software-inventory.enabled on the agent to start collecting evidence. A dormant candidate is not a security clearance.</p>
+    </article>
+    <article><div id="usage-list"></div><div class="tools"><button class="btn small" id="usage-prev">Previous</button><button class="btn small" id="usage-next">Next</button></div></article>
   </section>
   <section class="workspace hidden" id="health-view">
     <article id="traffic-detail" class="hidden">
@@ -274,6 +282,7 @@
 
 <script src="/app.js"></script>
 <script src="/profile.js"></script>
+<script src="/usage.js"></script>
 <script src="/provider.js"></script>
 <script src="/monitoring.js"></script>
 <script src="/console.js"></script>

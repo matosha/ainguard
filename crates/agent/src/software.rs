@@ -114,6 +114,7 @@ mod tests {
                 version: "1".into(),
                 source: "dpkg".into(),
                 publisher: "x".repeat(150),
+                signals: Default::default(),
             });
         }
         bound(&mut data);
