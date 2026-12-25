@@ -1,4 +1,4 @@
-//! Command execution: `sh -c <command>` with a hard timeout and capped,
+//! Command execution: POSIX sh or native Windows cmd with a hard timeout and capped,
 //! concurrently-drained stdout/stderr.
 //!
 //! Output is capped at [`OUTPUT_CAP`] bytes per stream. Reading both streams
@@ -45,10 +45,39 @@ pub struct ExecResult {
 
 pub async fn run(command: &str, timeout_secs: u64) -> Result<ExecResult> {
     let start = Instant::now();
-    let mut cmd = Command::new("sh");
-    cmd.arg("-c")
-        .arg(command)
-        .stdin(Stdio::null())
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", command]);
+        shell
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        // Start PowerShell itself for the planner's canonical form. No cmd.exe
+        // wrapper (or orphaned interpreter holding the output pipes on timeout).
+        if let Some(script) = command
+            .strip_prefix("powershell.exe -NoProfile -Command \"")
+            .and_then(|s| s.strip_suffix('"'))
+            .filter(|s| !s.contains('"'))
+        {
+            let mut ps = Command::new("powershell.exe");
+            ps.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ]);
+            ps
+        } else {
+            let mut shell = Command::new("cmd.exe");
+            shell
+                .args(["/D", "/S", "/C"])
+                .raw_arg(format!("\"{command}\""));
+            shell
+        }
+    };
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // Backstop only — see the residual gap in the module docs. A drop
@@ -76,7 +105,7 @@ pub async fn run(command: &str, timeout_secs: u64) -> Result<ExecResult> {
     }
     let mut child = cmd
         .spawn()
-        .with_context(|| format!("spawning sh -c {command:?}"))?;
+        .context("starting platform command interpreter")?;
     // Valid until the child is reaped: with setpgid above, the pid IS the
     // pgid. Taken now because `Child::id` reports None after `wait`.
     // Windows: no process groups — the timeout path can only signal the
@@ -112,7 +141,7 @@ pub async fn run(command: &str, timeout_secs: u64) -> Result<ExecResult> {
                     }
                 }
                 // Windows has no process groups: best effort on the direct
-                // child (the Git Bash `sh`), grandchildren are not reachable.
+                // child (cmd.exe), grandchildren are not reachable.
                 #[cfg(windows)]
                 let _ = child.start_kill();
                 let _ = child.wait().await;
@@ -163,6 +192,30 @@ async fn read_capped<R: AsyncRead + Unpin>(reader: R) -> std::io::Result<(Vec<u8
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn native_windows_command() {
+        let r = run(
+            r#"powershell.exe -NoProfile -Command "Write-Output 'hello'""#,
+            // Windows runners can take tens of seconds to cold-start PowerShell.
+            90,
+        )
+        .await
+        .unwrap();
+        assert!(!r.timed_out, "PowerShell timed out: {r:?}");
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
+        assert_eq!(r.stdout.trim(), "hello");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn native_cmd_builtin() {
+        let r = run("echo hello", 15).await.unwrap();
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
+        assert_eq!(r.stdout.trim(), "hello");
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn captures_exit_code_and_streams() {
         let r = run("echo hello; echo oops >&2; exit 3", 10).await.unwrap();
@@ -173,6 +226,7 @@ mod tests {
         assert!(!r.truncated);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn timeout_kills_and_reports() {
         let start = Instant::now();
@@ -183,6 +237,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(4));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn output_is_capped_and_flagged() {
         // 300 KB of 'x' — 44 KB over the 256 KiB cap.
@@ -259,6 +314,7 @@ mod tests {
         fields.next()?.parse().ok() // pgrp
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn stderr_flood_does_not_deadlock() {
         // More stderr than a pipe buffer, while stdout stays chatty too:

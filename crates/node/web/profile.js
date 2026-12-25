@@ -15,7 +15,7 @@ function openAgentDetail(agent) {
   const body = el('div','profile-body');
   const view = {id:agent.id,agent,tab:'Summary',body,title,badges,notice};
   activeProfile = view;
-  for (const tab of ['Summary','Activity','Commands','Planner context']) {
+  for (const tab of ['Summary','Software & ports','Activity','Commands','Planner context']) {
     const button = el('button','btn small',tab);
     button.type = 'button';
     button.setAttribute('aria-pressed',String(tab === view.tab));
@@ -86,6 +86,7 @@ function renderAssetProfile(view) {
   const f = a.facts;
   const date = value => value ? new Date(value).toLocaleString() : null;
   const duration = s => s == null ? null : `${Math.floor(s/86400)}d ${Math.floor(s/3600)%24}h ${Math.floor(s/60)%60}m ${s%60}s`;
+  if (view.tab === 'Software & ports') return renderSoftware(view, f?.software_inventory);
   if (view.tab === 'Activity') {
     const events = (a.activity || []).map(event => {
       const row = el('div','profile-event');
@@ -128,12 +129,80 @@ function renderAssetProfile(view) {
   view.body.replaceChildren(...nodes);
 }
 
+function renderSoftware(view, data) {
+  const box = view.body;
+  if (!data) {
+    box.replaceChildren(el('p','profile-hint','No software inventory reported. To opt in, create software-inventory.enabled in the agent state directory and restart the agent.'));
+    return;
+  }
+  if (box.querySelector('.software-list') && view.softwareTime === data.collected_at) return;
+  view.softwareTime = data.collected_at;
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = 'Filter by program, publisher or TCP port';
+  search.setAttribute('aria-label',search.placeholder);
+  search.value = view.softwareFilter || '';
+  const download = el('button','btn small','Download programs.csv');
+  download.type = 'button';
+  download.disabled = !data.programs.length;
+  download.onclick = () => {
+    // Do not let spreadsheet apps evaluate formulas from agent-reported fields.
+    const quote = value => '"' + String(value).replace(/^\s*[=+@-]/,m=>"'"+m).replaceAll('"','""') + '"';
+    const rows = data.programs.map(p=>[p.name,p.version,p.publisher,p.source].map(quote).join(','));
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFFDisplayName,DisplayVersion,Publisher,Source\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    a.download = 'programs.csv';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+  const tools = el('div','tools software-tools');
+  tools.append(search,download);
+  const list = el('div','software-list');
+  const notice = el('p','profile-hint','Measured '+new Date(data.collected_at).toLocaleString()+(data.partial ? ' · Partial inventory — some entries unavailable or omitted.' : ''));
+  box.replaceChildren(notice,tools,list);
+  const origins = {system_package:'System package',non_os:'Non-OS',unknown:'Unknown'};
+  const listeners = data.listeners.map(l=>[l.process,'TCP '+l.tcp_port,origins[l.origin] || 'Unknown',l.package || '—']);
+  const programs = data.programs.map(p=>[p.name,p.version || '—',p.publisher || '—',p.source]);
+  function section(title,headers,rows,query) {
+    const matches = rows.filter(row=>row.join(' ').toLowerCase().includes(query));
+    list.append(el('h3','profile-heading',`${title} · ${matches.length} of ${rows.length}`));
+    if (!matches.length) return list.append(el('p','profile-hint',query ? 'No matches.' : 'None reported.'));
+    const table = el('table');
+    const head = table.createTHead().insertRow();
+    headers.forEach(h=>head.append(el('th','',h)));
+    const body = table.createTBody();
+    let index = 0;
+    const more = el('button','btn small','Show more');
+    more.type = 'button';
+    more.onclick = () => {
+      for (const fields of matches.slice(index,index+100)) {
+        const row = body.insertRow();
+        fields.forEach(v=>row.append(el('td','',v)));
+      }
+      index += 100;
+      more.hidden = index >= matches.length;
+    };
+    list.append(table,more);
+    more.onclick();
+  }
+  search.oninput = () => {
+    view.softwareFilter = search.value;
+    const q = search.value.trim().toLowerCase();
+    list.replaceChildren();
+    section('Listening processes',['Process','Port','Origin','Package'],listeners,q);
+    section('Installed programs',['Name','Version','Publisher','Source'],programs,q);
+  };
+  search.oninput();
+}
+
 function renderAssetContext(view) {
   const a = view.agent;
   const facts = profileFacts('Planner assessment · not verified inventory',[
     ['Context',a.context_statement || null],['Version',a.context_version],['Latest findings',a.latest_findings || null]
   ]);
   view.body.replaceChildren(facts);
+  const snapshot = a.facts?.software_inventory;
+  if (snapshot) view.body.append(el('p','profile-hint',`Measured separately: ${snapshot.programs.length} programs and ${snapshot.listeners.length} TCP listeners. See Software & ports. The model receives a bounded sample, prioritizing task matches.`));
   if (!a.context_frame || !Object.keys(a.context_frame).length) return;
   const raw = JSON.stringify(a.context_frame,null,2);
   const copy = el('button','btn small','Copy context JSON');

@@ -69,6 +69,7 @@ pub struct RunOptions {
 /// Facts probed once at startup (hostname is also sent on every checkin).
 struct Probes {
     inventory: Option<crate::inventory::Inventory>,
+    software: Option<crate::software::Reporter>,
     started: std::time::Instant,
     hostname: String,
     boot_id: String,
@@ -126,6 +127,11 @@ pub async fn run_cmd(opts: RunOptions) -> Result<()> {
     let mut client = MtlsClient::new(&opts.dir, &config.node_url)?;
 
     let probes = Probes {
+        software: opts
+            .dir
+            .join("software-inventory.enabled")
+            .is_file()
+            .then(crate::software::Reporter::start),
         inventory: opts
             .dir
             .join("system-profile.enabled")
@@ -243,6 +249,11 @@ enum Flow {
 /// One checkin iteration: dispatch, optional execution, result POST.
 async fn iterate(ctx: &RunCtx<'_>, state: &mut AgentState, warned_skew: &mut bool) -> Result<Flow> {
     let request = CheckinRequest {
+        software: ctx
+            .probes
+            .software
+            .as_ref()
+            .map(|reporter| reporter.report()),
         system_profile: ctx
             .probes
             .inventory
@@ -264,6 +275,9 @@ async fn iterate(ctx: &RunCtx<'_>, state: &mut AgentState, warned_skew: &mut boo
         protocol_version: PROTOCOL_VERSION,
     };
     let response = ctx.client.checkin(&request).await?;
+    if let (Some(reporter), Some(report)) = (&ctx.probes.software, &request.software) {
+        reporter.ack(report);
+    }
     state.last_checkin_at = Some(Utc::now());
 
     match response {
@@ -657,6 +671,17 @@ fn detect_container() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn detect_pkg_manager() -> Option<String> {
+    std::process::Command::new("where.exe")
+        .arg("winget.exe")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|_| "winget".into())
+}
+
+#[cfg(not(windows))]
 fn detect_pkg_manager() -> Option<String> {
     for pm in ["apt-get", "dnf", "yum", "zypper", "pacman", "apk"] {
         let found = std::process::Command::new("sh")

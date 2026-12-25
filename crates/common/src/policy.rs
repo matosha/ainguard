@@ -643,7 +643,18 @@ mod tests {
     #[test]
     fn windows_recon_commands_are_read_only() {
         let e = engine();
+        let inventory = crate::software::WINDOWS_PROGRAMS;
+        assert!(!matches!(
+            e.evaluate(
+                &format!("{inventory} > programs.csv"),
+                Mode::Passive,
+                &EvalContext::default()
+            ),
+            Decision::Allow { .. }
+        ));
         for cmd in [
+            inventory,
+            r#"powershell.exe -NoProfile -Command "Get-Package -ProviderName Programs,msi | Select-Object Name,Version""#,
             "powershell.exe -NoProfile -Command \"[System.Environment]::OSVersion.Version.ToString() + ' | ' + $env:PROCESSOR_ARCHITECTURE\"",
             "powershell.exe -NoProfile -Command \"Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture, BuildNumber | Format-List\"",
             "powershell.exe -NoProfile -Command \"Get-Service | Where-Object Status -eq Running | Select-Object Name, Status, StartType | Format-Table -AutoSize\"",

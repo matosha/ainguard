@@ -15,6 +15,8 @@ The person or organisation running an installation chooses the hosts, database, 
 
 **Optional extended inventory:** An agent with `system-profile.enabled` in its private state directory reports OS version, CPU model and architecture, logical processor count, memory and system volume capacity and availability, and a reboot marker where supported. The node stores only the latest snapshot separately from the AI context. The snapshot is cleared at the next check-in without it. Audit events record changes by field name, not the hardware values. No additional application lists, file contents, serial numbers or user names are collected by this feature.
 
+**Optional software inventory:** The separate `software-inventory.enabled` marker opts an agent into local installed program names, versions, publishers, package sources and listening TCP process names, ports and package ownership. No process arguments, executable paths, remote addresses or usernames are requested as fields. The node stores only the latest snapshot. Removing the marker and restarting clears it on the next check-in. A bounded selection can be sent to the configured model provider for planning and verification; previously generated tasks, provider logs and downloaded CSVs are not erased by opting out. This also applies when monitoring without accepting remote commands.
+
 **Monitor mode still reports inventory and connectivity.** It does not accept remote commands. Hostnames, addresses, file paths and output can identify people or reveal confidential information even when no personal details were deliberately requested. Avoid putting secrets or unnecessary personal information into tasks, findings and approval notes.
 
 ## AI processing and other network traffic

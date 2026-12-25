@@ -112,7 +112,15 @@ main { width:100%; max-width:1500px; }
 #asset-modal .asset-head { padding-right:40px; }
 #asset-modal .asset-host { font-size:19px; margin:0; overflow-wrap:anywhere; }
 .profile-body { overflow:auto; min-height:0; scrollbar-gutter:stable; padding-right:8px; }
-.profile-navigation { gap:6px; margin:6px 0 12px; }
+.profile-navigation { gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
+.software-tools { flex-wrap:wrap; gap:8px; }
+.software-tools input { flex:1 1 240px; min-width:0; }
+.software-list table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; }
+.software-list th,.software-list td { text-align:left; padding:9px 5px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; white-space:normal; }
+.software-list th { color:var(--text-faint); font-weight:500; }
+.software-list th:first-child { width:32%; }
+.software-list .btn { margin:8px 0; }
+.software-list [hidden] { display:none; }
 .profile-navigation [aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:#172b44; }
 #asset-modal .profile-notice { font-size:12px; color:var(--text-faint); }
 .profile-capacities { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; margin-bottom:18px; }

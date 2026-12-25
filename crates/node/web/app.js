@@ -41,20 +41,61 @@ const el = (tag, cls, text) => {
 /** Lightweight toast stack, bottom-right. Replaces alert() for non-blocking
  *  outcomes: the operator keeps their place instead of being yanked into a
  *  modal that hides the thing that just failed. */
-function toast(msg, kind = "info") {
+function toastStack() {
   let stack = $("#toast-stack");
   if (!stack) {
     stack = el("div", "toast-stack");
+    stack.id = "toast-stack";
     stack.setAttribute("aria-live", "polite");
     document.body.appendChild(stack);
   }
+  return stack;
+}
+
+function dismissToast(t) {
+  t.classList.add("fade");
+  setTimeout(() => t.remove(), 350);
+}
+
+function toast(msg, kind = "info") {
   const t = el("div", "toast toast-" + kind, msg);
-  stack.appendChild(t);
-  requestAnimationFrame(() => t.classList.add("show"));
-  setTimeout(() => {
-    t.classList.remove("show");
-    setTimeout(() => t.remove(), 350);
-  }, 4500);
+  toastStack().appendChild(t);
+  setTimeout(() => dismissToast(t), 4500);
+}
+
+// The server allocates the task ID only after planning. Keep a local reference
+// for each pending request, including failures that never receive a task ID.
+let nextRequestId = 1;
+function taskToast() {
+  const ref = `request #${nextRequestId++}`;
+  const t = el("div", "toast task-toast");
+  const icon = el("span", "task-spinner");
+  icon.setAttribute("aria-hidden", "true");
+  const label = el("strong", "", `Task creation in progress… (${ref})`);
+  const body = el("div", "task-toast-body");
+  body.append(label);
+  t.append(icon, body);
+  toastStack().appendChild(t);
+  return {
+    accepted(id) {
+      t.classList.add("toast-ok");
+      icon.className = "";
+      icon.textContent = "✓";
+      label.textContent = `Task accepted (ID ${id.slice(0, 8)})`;
+      setTimeout(() => dismissToast(t), 3000);
+    },
+    failed(reason, title = `Task creation failed (${ref})`) {
+      t.classList.add("toast-bad");
+      icon.className = "";
+      icon.textContent = "✕";
+      label.textContent = title;
+      body.append(el("div", "task-reason", reason));
+      const close = el("button", "task-dismiss", "Close");
+      close.type = "button";
+      close.onclick = () => dismissToast(t);
+      t.append(close);
+    },
+  };
 }
 
 /** Clipboard with a fallback path (loopback http is a secure context in
@@ -417,24 +458,33 @@ async function submitAsk() {
   if (!targets) return;
   const scope = describeScope(targets);
   if (!await confirmDialog("Review task", cmd + "\n\nTargets: " + scope, {okLabel: "Run task"})) return;
-  const btn = $("#ask-btn");
-  btn.disabled = true;
+  const update_check = $("#ask-update").checked;
+  const origin = location.hash;
+  closeAskModal();
+  $("#prompt").value = "";
+  $("#ask-input").value = "";
+  const notice = taskToast();
   try {
     const res = await api("/api/ask", {
       method: "POST",
-      body: JSON.stringify({ question: cmd, targets, update_check: $("#ask-update").checked }),
+      body: JSON.stringify({ question: cmd, targets, update_check }),
     });
     state.lastSkipped = (res.skipped || []).length
       ? { askId: res.ask_id, skipped: res.skipped }
       : null;
-    $("#prompt").value = "";
-    $("#ask-input").value = "";
-    closeAskModal();
-    switchTab("asks");
+    if (res.skipped?.length) {
+      const summary = res.targets.length ? "Partially accepted" : "No targets queued";
+      notice.failed(res.skipped.map(s => `${s.hostname}: ${s.reason}`).join("\n"),
+        `${summary} (ID ${res.ask_id.slice(0, 8)})`);
+    } else {
+      notice.accepted(res.ask_id);
+    }
+    if (location.hash === origin) switchTab("asks");
   } catch (e) {
-    toast("Task failed: " + e.message, "bad");
-  } finally {
-    btn.disabled = !state.agents.some(eligibleAgent);
+    notice.failed(e.message || "The node did not return a response.");
+    if (!$("#ask-input").value && $("#ask-modal-overlay").classList.contains("hidden")) {
+      $("#ask-input").value = cmd;
+    }
   }
 }
 
@@ -522,6 +572,22 @@ async function toggleAskExpand(id) {
   renderAsks();
 }
 
+function verificationBadge(t) {
+  const pending = t.verification === "pending";
+  const pass = ["passed", "expected"].includes(t.verification);
+  const label = {pending: "Verifying goal…", passed: "Goal verified", expected: "Goal verified · expected negative", failed: "Goal failed", unverified: "Not verified"};
+  const badge = el("span", "chip-status st-" + (pending ? "pending" : pass ? "completed" : "failed"));
+  const check = el("input");
+  check.type = "checkbox";
+  check.disabled = true;
+  check.checked = pass;
+  check.indeterminate = pending;
+  check.setAttribute("aria-label", "Model verified the task goal");
+  badge.append(check, " " + label[t.verification]);
+  badge.title = t.verification_note || "";
+  return badge;
+}
+
 function renderAskAgents(box, askId) {
   const ask = state.expanded.get(askId);
   if (!ask) {
@@ -537,6 +603,7 @@ function renderAskAgents(box, askId) {
     const row = el("div", "ask-agent-row");
     row.appendChild(el("span", "ask-agent-host", t.hostname));
     row.appendChild(el("span", "chip-status ask-agent-status st-" + t.status, t.status));
+    if (t.verification) row.append(verificationBadge(t));
     box.appendChild(row);
   }
 }
@@ -619,8 +686,13 @@ function renderAskDetailInto(box, ask) {
       card.appendChild(el("div", "host-ctx", agent.context_statement));
     }
 
+    if (t.verification) {
+      const verdict = el("div", "task-verdict");
+      verdict.append(verificationBadge(t), el("span", "", t.verification_note || ""));
+      card.append(verdict);
+    }
     const failure = failureReason(t);
-    if (failure) card.append(el("div", "failure-reason", "Failure: " + failure));
+    if (failure && t.verification !== "expected") card.append(el("div", "failure-reason", "Execution failure: " + failure));
     card.append(resultOutput(t));
     cards.appendChild(card);
   }

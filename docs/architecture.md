@@ -182,7 +182,7 @@ Every response carries a `CheckinCommon` block — the agent's enforcement mode,
 The agent (`run.rs::execute_instruction`) re-runs the command through its own copy of the policy
 engine. A `Deny` is reported back as `policy_rejected` and never executed; a `RequiresApproval`
 arriving at the agent is refused too (it should have sat on the node). Only an `Allow` reaches
-`executor.rs::run`, which is `sh -c <command>` with a hard timeout and a 256 KiB cap per output
+`executor.rs::run`, which uses `sh -c` on Unix and `cmd.exe /D /S /C` on Windows with a hard timeout and a 256 KiB cap per output
 stream. See §5 for why the second evaluation exists.
 
 ### Submit (port 8443, mTLS)
@@ -866,11 +866,11 @@ The [operations console](operations-console.md) uses hash navigation and polls t
   filterable by agent, with output truncated to 8 KiB for the wire (the raw 64 KiB stays in the DB).
 - **Fleet → Process checks** — recorded process reports.
 - **Ask AInguard** — the entry point for a new task. The request is a natural-language question;
-  it is translated by the LLM into one shell command per distinct target *system type* (distro,
-  version, package manager, init, container flag, from each agent's context frame), the translated
-  command is syntax-checked and gated through the node policy engine, and only then is one instruction
-  enqueued per agent. A fresh ask gets its own `one_shot` session that closes when the answer arrives,
-  so answering a question never kicks off the autonomous remediation planner.
+  the LLM receives each asset's reported OS, hostname, ID and context in a separate request.
+  The node checks platform compatibility and policy before enqueueing. Each result gets a separate
+  model verdict based on bounded evidence from that asset and task. Under the session advisory lock,
+  the verdict and any policy-gated follow-up commit together. The bounded `one_shot` workflow
+  remains separate from the autonomous remediation planner.
 
 ### JSON API
 

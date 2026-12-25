@@ -128,6 +128,9 @@ impl SystemProfile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckinRequest {
+    /// None opts out; Unchanged preserves the last separately measured snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub software: Option<crate::software::Report>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_profile: Option<SystemProfile>,
     pub hostname: String,

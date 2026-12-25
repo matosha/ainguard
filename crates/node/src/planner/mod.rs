@@ -59,16 +59,22 @@ pub async fn plan_next(state: &PlannerCtx, session: &SessionRow) -> anyhow::Resu
         });
     }
 
+    // Do not merge measured data into the model-writable frame or policy input.
+    let measured = crate::software::context(&state.pool, agent.id, &session.summary).await?;
     let mut corrections: Vec<String> = Vec::new();
     let max_attempts = state.config.llm.max_rejections.max(1);
 
     for attempt in 0..max_attempts {
+        let mut prompt_frame = frame.clone();
+        if let Some(snapshot) = &measured {
+            prompt_frame["measured_software"] = snapshot.clone();
+        }
         let system =
             prompt::build_system(&state.system_prompt_template, mode, has_frame, &agent.os);
         let user = prompt::build_user(PromptParams {
             mode,
             phase: Phase::parse(&session.phase).unwrap_or(Phase::Recon),
-            frame: &frame,
+            frame: &prompt_frame,
             frame_version,
             has_frame,
             host_os: &agent.os,
@@ -97,6 +103,15 @@ pub async fn plan_next(state: &PlannerCtx, session: &SessionRow) -> anyhow::Resu
                 continue;
             }
         };
+
+        if !resp.done && !crate::ask_translate::command_matches(&agent.os, &resp.next_command).await
+        {
+            corrections.push(format!(
+                "Wrong platform or shell syntax. Use native commands for {}.",
+                agent.os
+            ));
+            continue;
+        }
 
         // Node-enforced done rules: done only from verify/secure, and only
         // after at least one completed verify-phase instruction.
@@ -135,6 +150,9 @@ pub async fn plan_next(state: &PlannerCtx, session: &SessionRow) -> anyhow::Resu
         {
             let mut candidate = frame.clone();
             merge_patch(&mut candidate, patch);
+            if let Some(fields) = candidate.as_object_mut() {
+                fields.remove("measured_software");
+            }
             // `normalize` repairs what is derivable and reports what is
             // not, so a frame with a contradictory `family` comes back
             // clean but rewritten. We persist `candidate` *after* that

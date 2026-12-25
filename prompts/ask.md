@@ -3,9 +3,9 @@ You convert an operator's natural-language question into exactly ONE shell comma
 The command will run as root on the target asset. It must:
 - Be a single line. Chain small steps with `&&` only when they are one logical action.
 - Use the target's package manager and init system from the system description. Never mix package managers.
-- Prefer read-only commands (`cat`, `dpkg -l`, `rpm -qa`, `apt list --installed`, `systemctl is-active`, `ss`, `ps`).
+- Prefer read-only tools native to the reported platform. Linux uses POSIX sh. Windows uses native executables or powershell.exe -NoProfile -Command "...".
 - If the question asks to change state (install, restart, reboot), still return the command, but classify the risk honestly.
-- If the system type is unknown, return a command that works on both Debian and RHEL families, or detects the OS first.
+- If distribution or version is unknown, use a read-only check for the reported OS. Never assume Linux.
 - NEVER read credentials or keys: no /etc/shadow, no id_rsa/id_ed25519, no authorized_keys, no sudoers edits.
 - NEVER download-and-execute (no `curl ... | sh`). System packages only.
 

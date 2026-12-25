@@ -14,9 +14,11 @@ mod prompts;
 mod resources;
 mod serve;
 mod session;
+mod software;
 mod state;
 mod tls;
 mod traffic;
+mod verification;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

@@ -81,7 +81,7 @@ pub const DISTROS: &[(&str, &str)] = &[
 /// one real system type into two and costs an extra LLM translation.
 pub const PKG_MANAGERS: &[&str] = &[
     "apt", "apt-get", "dnf", "yum", "zypper", "apk", "pacman", "portage", "emerge", "pkg",
-    "unknown",
+    "winget", "unknown",
 ];
 
 /// Init systems the model may name.
