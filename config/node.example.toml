@@ -26,6 +26,9 @@ listen_web = "127.0.0.1:8445"
 poll_interval_secs = 300
 # 1–365 continuous quiet days before flagging a dormancy review candidate.
 usage_dormancy_days = 30
+# Optional trusted HTTPS feeds. No external requests by default. Names are
+# public in the console; URLs are administrator-controlled, not supplied by feeds.
+# intelligence_sources = { vendor = "https://example.org/advisories.atom" }
 # Poll cadence while a session is mid-planning (burst loop).
 planning_poll_secs = 5
 # Optional autonomous reassessment. 0 leaves new work to manual tasks and
