@@ -53,13 +53,29 @@ pub async fn run(command: &str, timeout_secs: u64) -> Result<ExecResult> {
     };
     #[cfg(windows)]
     let mut cmd = {
-        // Pass the complete policy-reviewed command line as one /S /C string.
-        // Standard argv escaping would alter quotes inside PowerShell scripts.
-        let mut shell = Command::new("cmd.exe");
-        shell
-            .args(["/D", "/S", "/C"])
-            .raw_arg(format!("\"{command}\""));
-        shell
+        // Start PowerShell itself for the planner's canonical form. No cmd.exe
+        // wrapper (or orphaned interpreter holding the output pipes on timeout).
+        if let Some(script) = command
+            .strip_prefix("powershell.exe -NoProfile -Command \"")
+            .and_then(|s| s.strip_suffix('"'))
+            .filter(|s| !s.contains('"'))
+        {
+            let mut ps = Command::new("powershell.exe");
+            ps.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ]);
+            ps
+        } else {
+            let mut shell = Command::new("cmd.exe");
+            shell
+                .args(["/D", "/S", "/C"])
+                .raw_arg(format!("\"{command}\""));
+            shell
+        }
     };
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -181,11 +197,21 @@ mod tests {
     async fn native_windows_command() {
         let r = run(
             r#"powershell.exe -NoProfile -Command "Write-Output 'hello'""#,
-            15,
+            // Windows runners can take tens of seconds to cold-start PowerShell.
+            90,
         )
         .await
         .unwrap();
-        assert_eq!(r.exit_code, Some(0));
+        assert!(!r.timed_out, "PowerShell timed out: {r:?}");
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
+        assert_eq!(r.stdout.trim(), "hello");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn native_cmd_builtin() {
+        let r = run("echo hello", 15).await.unwrap();
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
         assert_eq!(r.stdout.trim(), "hello");
     }
 
