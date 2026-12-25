@@ -43,6 +43,7 @@ async function refreshAll() {
       case 'health': work.push(health(),status.then(loadMonitoring)); break;
       case 'usage': work.push(loadUsage()); break;
       case 'advisories': work.push(loadIntelligence()); break;
+      case 'mitigations': work.push(loadMitigations()); break;
       case 'findings': work.push(loadFindings()); break;
       case 'main':
         if (state.tab === 'asks') work.push(loadAsks());

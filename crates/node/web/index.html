@@ -33,6 +33,7 @@
 <a href="#inventory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3z M12 16v4m-5 0h10"/></svg>Fleet</a>
 <a href="#usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg>Software usage</a>
 <a href="#advisories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></svg>Threat intelligence</a>
+<a href="#mitigations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Mitigations</a>
 <a href="#findings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 20H2z M12 9v4m0 3v1"/></svg>Findings</a>
 <a href="#asks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 4-5m3 3h8M4 16l2 2 4-5m3 3h8"/></svg>Tasks</a>
 <a href="#approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Approvals<span id="pending"></span></a>
@@ -61,6 +62,16 @@
     <details><summary>Sources &amp; import</summary><div id="intel-sources"></div><button type="button" class="btn small" id="intel-enisa">Sync now · ENISA EUVD exploited vulnerabilities</button><p class="hint">One-time HTTPS import from ENISA. Only the latest entries returned by the endpoint are included.</p><form id="intel-import" class="tools"><input required maxlength="80" placeholder="Source name" aria-label="Source name"><textarea required placeholder="Paste RSS, Atom, JSON or the ENISA exploited feed URL" aria-label="Advisory document"></textarea><button class="btn small">Import for review</button></form></details></article>
     <article id="intel-detail" class="hidden"></article>
     <article><div id="intel-list"></div><div class="tools"><button class="btn small" id="intel-prev">Previous</button><button class="btn small" id="intel-next">Next</button></div></article>
+  </section>
+  <section class="workspace hidden" id="mitigations-view">
+    <article><h2>Mitigation assurance</h2><p>Temporary protection is not a permanent fix. Only fresh, matching evidence from all mandatory checks counts.</p>
+      <details id="mitigation-start"><summary>Review a new plan</summary><form id="mitigation-form">
+        <div class="tools"><input required id="mitigation-id" aria-label="Advisory ID" placeholder="CVE or ADV ID"><select id="recipe" aria-label="Reviewed recipe" required></select></div>
+        <div id="recipe-info"></div><div id="mitigation-targets"></div>
+        <div class="tools"><label>Canary <select id="mitigation-canary" required></select></label><button class="btn primary">Start read-only checks</button></div>
+      </form></details>
+    </article>
+    <div id="plans"></div><article id="proof" class="hidden"></article>
   </section>
   <section class="workspace hidden" id="usage-view">
     <article><h2>Software usage</h2><p id="usage-info"></p>
@@ -292,6 +303,7 @@
 <script src="/profile.js"></script>
 <script src="/usage.js"></script>
 <script src="/intelligence.js"></script>
+<script src="/mitigations.js"></script>
 <script src="/provider.js"></script>
 <script src="/monitoring.js"></script>
 <script src="/console.js"></script>
