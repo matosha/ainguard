@@ -25,6 +25,26 @@ const loadProviderSettings = (() => {
     }
   }
 
+  let measuredRate=null;
+  function capacity(){
+    const inputs=['rate','cost','period','share'].map(k=>$('#capacity-'+k));
+    const out=$('#capacity-result');
+    if(inputs.some(i=>!i.value||!i.validity.valid)){out.textContent='Test the saved model or enter a throughput and valid workload assumptions.';return;}
+    const [rate,tokens,period,share]=inputs.map(i=>i.valueAsNumber);
+    const budget=rate*share/100,perAsset=tokens/(period*60);
+    const hosts=Math.floor(budget/perAsset);
+    out.replaceChildren(el('strong','',`Estimated capacity: ${hosts.toLocaleString()} ${hosts===1?'asset':'assets'} at ${rate.toLocaleString()} output tokens/s`),
+      el('p','hint',`${rate===measuredRate?'Measured short test':'Manual scenario'} · ${perAsset.toPrecision(3)} output tokens/s per asset · ${share}% of throughput · one review every ${period} min.`));
+    const active=state.fleet?.active;
+    if(active)out.append(el('p','hint',`Active fleet (${active.toLocaleString()} ${active===1?'asset':'assets'}): ${(active*perAsset*100/share).toLocaleString(undefined,{maximumSignificantDigits:4})} output tokens/s required at this allocation.`));
+  }
+  function applyMeasurement(result){
+    const rate=result?.ok?result.output_tps:null;
+    measuredRate=rate?Math.floor(rate*100)/100:null;
+    $('#capacity-rate').value=measuredRate||'';
+    capacity();
+  }
+  $('#model-capacity').oninput=capacity;
   function populate(p) {
     const profile = selected();
     field('model').value = p.model;
@@ -50,6 +70,7 @@ const loadProviderSettings = (() => {
     settings = data;
     field('test').disabled = false;
     field('test-result').textContent = '';
+    applyMeasurement(data.last_test);
     field('profile').replaceChildren(...data.profiles.map(p => new Option(
       p.defaults.profile + ' · ' + (p.http ? 'OpenAI-compatible' : 'Claude CLI'), p.defaults.profile)));
     field('profile').value = data.active.profile;
@@ -66,14 +87,17 @@ const loadProviderSettings = (() => {
   field('test').onclick = async () => {
     if (!settings || busy) return;
     const external = settings.profiles.find(p => p.defaults.profile === settings.active.profile).external;
-    if (external && !window.confirm('Send a fixed JSON test to the active external provider? Provider usage may apply.')) return;
+    if (external && !window.confirm('Send a synthetic JSON test to the active external provider? HTTP tests request up to 128 output tokens. Provider usage may apply.')) return;
     const revision = settings.revision;
     field('test').disabled = true;
+    applyMeasurement(null);
     field('test-result').textContent = 'Testing saved model…';
     try {
       const result = await api('/api/provider/test', {method:'POST', body:JSON.stringify({revision, confirm_external:external})});
       if (settings.revision === revision) {
         field('test-result').textContent = (result.ok ? 'Test passed' : result.message) + ' · ' + result.latency_ms + ' ms';
+        applyMeasurement(result);
+        if(result.ok)field('test-result').textContent+=result.output_tps?` · ${result.output_tokens} output tokens · ${measuredRate} tokens/s end to end`:' · No usable token sample. Enter a manual rate below.';
         refreshAll();
       }
     } catch (error) {
@@ -113,7 +137,7 @@ const loadProviderSettings = (() => {
       const body = JSON.stringify({revision:settings.revision, preferences, reset,
         confirm_external:profile.external && (reset || field('confirm').checked)});
       render(await api('/api/provider', {method:'PUT', body}));
-      message(reset ? 'Restored node defaults.' : 'Saved. New AI requests will use these settings.');
+      message((reset ? 'Restored node defaults.' : 'Saved. New AI requests will use these settings.') + ' Choose Test active model to estimate review capacity.');
       refreshAll();
     });
   }

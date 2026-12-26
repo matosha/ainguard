@@ -180,6 +180,7 @@ pub async fn list(
 pub async fn detail(
     State(s): State<AppState>,
     Path(id): Path<String>,
+    Query(q): Query<Filter>,
 ) -> Result<Json<Value>, ApiError> {
     let mut tx = s.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -202,8 +203,9 @@ pub async fn detail(
              WHEN u.observed<now()-interval '24 hours' THEN 'Unknown / stale'
              WHEN NULLIF(u.version,'') IS NULL THEN 'Unknown · missing package version' END AS assessment
         FROM agents a JOIN advisory_summary c ON c.id=$1 LEFT JOIN software_usage u ON u.agent_id=a.id AND u.present AND (lower(u.name)=lower(c.product) OR inventory_product(u.source,u.name)=lower(c.product))
-        WHERE a.status='active' ORDER BY u.name NULLS LAST,a.hostname,a.id) t")
-        .bind(&id).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).fetch_all(&mut *tx).await?;
+        WHERE a.status='active' AND ($4='' OR starts_with(lower(a.hostname),lower($4)) OR a.last_ip=$4 OR a.id::text=$4) AND ($5<>'matched' OR u.name IS NOT NULL)
+        ORDER BY u.name NULLS LAST,a.hostname,a.id,u.source,u.version LIMIT 51 OFFSET $3) t")
+        .bind(&id).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).bind(q.offset.max(0)).bind(q.search.trim()).bind(q.filter).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     applicability::assess(&case, &mut assets)?;
     Ok(Json(
@@ -253,5 +255,5 @@ pub async fn map(
     )
     .await?;
     tx.commit().await?;
-    detail(State(s), Path(id)).await
+    detail(State(s), Path(id), Query(Filter::default())).await
 }

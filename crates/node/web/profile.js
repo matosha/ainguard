@@ -126,7 +126,7 @@ function renderAssetProfile(view) {
   nodes.push(profileFacts('Operations · retained instructions',[
     ['Current session',a.session?.phase || 'None'],['Completed',f.completed],['Failed',f.failed],['Awaiting approval',f.awaiting_approval]
   ]));
-  view.body.replaceChildren(...nodes);
+  view.body.replaceChildren(link('View mitigation campaigns for this asset →','mitigations?agent='+a.id,'btn small'),...nodes);
 }
 
 function renderSoftware(view, data) {

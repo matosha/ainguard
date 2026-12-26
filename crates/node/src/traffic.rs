@@ -98,6 +98,7 @@ pub fn agent(id: Uuid) -> Option<Reading> {
     AGENTS.lock().unwrap().get(&id).map(|m| m.reading)
 }
 
+#[cfg(test)]
 pub fn agents() -> HashMap<Uuid, Reading> {
     AGENTS
         .lock()

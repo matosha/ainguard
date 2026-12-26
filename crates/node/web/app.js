@@ -26,7 +26,6 @@ const state = {
   askFilter: "",
   tab: "asks",
   currentView: "overview",
-  inventorySearch: "",
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -186,23 +185,19 @@ function fmtDur(ms) {
 
 /** Look up an already-loaded agent by id (detail payloads carry only the id). */
 function agentById(id) {
-  return state.agents.find((a) => a.id === id) || null;
+  return state.agents.find((a) => a.id === id) || hostNames.get(id) || null;
 }
 
 async function loadAgents() {
-  const agents = await api("/api/agents");
-  state.agents = agents;
-  renderInventory();
-  renderSummary();
-  populateHistoryFilter();
+  await loadFleetSummary(true);
+  if (state.currentView === 'inventory') await refreshFleet();
 }
 
 function renderSummary() {
-  const connected = state.agents.filter((a) => a.connected).length;
-  const total = state.agents.length;
+  const {connected,total} = state.fleet;
   const dot = connected > 0 ? "dot-ok" : "dot-dim";
   $("#summary").innerHTML =
-    `<span class="dot ${dot}"></span> ${connected} connected · ${total} total`;
+    `<span class="dot ${dot}"></span> ${numberOf(connected)} connected · ${numberOf(total)} total`;
 }
 
 /* ---------------------------------------------------- confirm + agent removal */
@@ -382,42 +377,21 @@ function renderTargets(prefix, ids) {
   all.checked = ids === null; // Only an existing, explicitly fleet-scoped schedule.
   const label = el("label", "check");
   label.append(all, "All eligible agents (excludes Monitor)");
-  const list = el("div", "target-list");
-  box.append(label, list);
-  const active = state.agents.filter(eligibleAgent);
-  if (prefix === "ask") {
-    all.disabled = !active.length;
-    $("#ask-btn").disabled = !active.length;
-    if (!active.length) {
-      label.classList.add("hidden");
-      const message = el("p", "hint", taskEligibilityMessage());
-      message.setAttribute("role", "status");
-      box.append(message);
-    }
-  }
-  for (const agent of active) {
-    const input = el("input");
-    input.type = "checkbox";
-    input.value = agent.id;
-    input.checked = !!ids?.includes(agent.id);
-    input.onchange = () => { all.checked = false; };
-    const row = el("label", "check");
-    row.append(input, agent.hostname + " · " + (agent.last_ip || agent.os || "unknown") + " · " + agent.id.slice(0, 8));
-    list.append(row);
-  }
-  all.onchange = () => {
-    if (all.checked) list.querySelectorAll("input").forEach(i => { i.checked = false; });
-  };
-  if (ids?.some(id => !active.some(a => a.id === id))) {
-    box.append(el("div", "hint", "Some saved agents are unavailable. Saving removes them."));
-  }
+  const list = el('div','remote-picker');
+  box.append(label,list);
+  all.disabled = state.fleet.eligible > 100 || !state.fleet.eligible;
+  if (prefix === 'ask') $('#ask-btn').disabled = !state.fleet.eligible;
+  if (!state.fleet.eligible) box.append(el('p','hint',taskEligibilityMessage()));
+  if (state.fleet.eligible > 100) box.append(el('p','hint','Select up to 100 explicit targets. Fleet-wide execution is disabled above 100.'));
+  remoteTargets(list,ids||[]);
+  list.onchange=()=>{all.checked=false;};
+  all.onchange=()=>{if(all.checked)remoteTargets(list,[]);};
 }
 
 function taskEligibilityMessage() {
-  const active = state.agents.filter(a => a.status === "active");
-  if (!active.length) return "No active agents. Check the Fleet page for enrollment and agent status.";
-  if (active.every(a => a.mode === "monitor")) {
-    const who = active.length === 1 ? active[0].hostname + " is" : "All active agents are";
+  if (!state.fleet.active) return "No active agents. Check the Fleet page for enrollment and agent status.";
+  if (!state.fleet.eligible) {
+    const who = 'All active agents are';
     return who + " in Monitor mode. Monitor reports inventory and connectivity only. It cannot run tasks, including update reviews.";
   }
   return "No active agent can run tasks. Check operating modes on the Fleet page.";
@@ -425,12 +399,14 @@ function taskEligibilityMessage() {
 
 function formTargets(prefix) {
   const box = $("#" + prefix + "-targets");
-  if (prefix === "ask" && !state.agents.some(eligibleAgent)) {
+  if (prefix === "ask" && !state.fleet.eligible) {
     toast(taskEligibilityMessage(), "bad");
     return null;
   }
-  if (box.querySelector("input").checked) return "all";
-  const ids = [...box.querySelectorAll(".target-list input:checked")].map(i => i.value);
+  if (box.querySelector("input").checked && !box.querySelector('input').disabled) return 'all';
+  const picker=box.querySelector('.remote-picker');
+  if(!picker.ready){toast('Wait for target validation or review unavailable agents.','bad');return null;}
+  const ids = [...picker.chosen.keys()];
   if (!ids.length) toast("Select eligible agents or explicitly choose all.", "bad");
   return ids.length ? ids : null;
 }
@@ -445,7 +421,7 @@ function inventoryTargets() {
 
 function describeScope(ids) {
   if (ids === "all" || ids === null) {
-    return "All eligible agents (currently " + state.agents.filter(eligibleAgent).length + "; excludes Monitor). Membership can change.";
+    return "All eligible agents (currently " + state.fleet.eligible + "; excludes Monitor). Membership can change.";
   }
   return ids.map(id => (agentById(id)?.hostname || "Unavailable") + " · " + id.slice(0, 8)).join(", ");
 }
@@ -800,19 +776,6 @@ async function loadHistory() {
   renderHistory();
 }
 
-function populateHistoryFilter() {
-  const sel = $("#history-agent");
-  const current = sel.value;
-  sel.innerHTML = "";
-  sel.appendChild(el("option", "", "All agents"));
-  for (const a of state.agents) {
-    const opt = el("option", "", a.hostname);
-    opt.value = a.id;
-    sel.appendChild(opt);
-  }
-  sel.value = current;
-}
-
 function failureReason(r) {
   if (r.policy_rejected) return "Policy rejected the command: " + r.policy_rejected;
   if (r.status === "rejected") return r.decision_note || "Command rejected before execution.";
@@ -887,8 +850,12 @@ $("#history-failures").addEventListener("change", renderHistory);
 
 /* -------------------------------------------------------------- approvals */
 
+async function loadApprovalCount(){
+  state.pendingCount=await api('/api/approvals/count');
+  renderApprovalBadges();
+}
 async function loadApprovals() {
-  const next = await api("/api/approvals");
+  const [next]=await Promise.all([api('/api/approvals'),loadApprovalCount()]);
   if ($("#approvals-list").childElementCount && JSON.stringify(next) === JSON.stringify(state.approvals)) return;
   state.approvals = next;
   for (const id of approvalNotes.keys()) {
@@ -901,11 +868,11 @@ async function loadApprovals() {
  *  same rows the operator can act on, so the count is never a number with
  *  nothing behind it. */
 function renderApprovalBadges() {
-  const n = state.approvals.length;
+  const n = state.pendingCount || 0;
   $("#pending").textContent = n || "";
   const chip = $("#approvals-chip");
   chip.classList.toggle("hidden", n === 0);
-  chip.textContent = n === 1 ? "1 awaiting approval" : `${n} awaiting approval`;
+  chip.textContent = `${numberOf(n)} awaiting approval`;
 
 }
 
@@ -1314,20 +1281,14 @@ function renderInventory() {
 
   list.innerHTML = "";
 
-  const q = state.inventorySearch.toLowerCase().trim();
-  const matches = q
-    ? state.agents.filter(a => [a.hostname, a.os, a.last_ip].join(" ").toLowerCase().includes(q))
-    : state.agents;
-
-  const filtered = matches.filter(a => !$("#connection").value || a.connected === ($("#connection").value === "Connected"));
-  count.textContent = `${filtered.length} agent${filtered.length === 1 ? "" : "s"}`;
+  const q = $('#inventory-search').value;
+  const filtered = state.agents;
+  count.textContent = scope;
 
   if (!filtered.length) {
-    list.appendChild(el("div", "empty", q ? `No agents match "${q}".` : "No agents enrolled."));
+    list.appendChild(el("div", "empty", q ? `No agents match "${q}".` : "No agents on this page. Check the filters or return to the first page."));
     return;
   }
-
-  const dupes = duplicateHostnames();
 
   for (const a of filtered) {
     const row = el("div", "inventory-row");
@@ -1340,7 +1301,8 @@ function renderInventory() {
     select.onclick = e => e.stopPropagation();
     select.onchange = () => {
       $("#groups").value = "";
-      if (select.checked) state.selectedTargets.add(a.id);
+      if(select.checked && state.selectedTargets.size>=100){select.checked=false;return toast('Select at most 100 agents.','bad');}
+      if (select.checked) {state.selectedTargets.add(a.id);rememberHost(a);}
       else state.selectedTargets.delete(a.id);
       renderInventory();
     };
@@ -1350,12 +1312,10 @@ function renderInventory() {
     const main = el("div", "inventory-main");
     const host = el("div", "inventory-host");
     host.appendChild(document.createTextNode(a.hostname));
-    if (dupes.has(a.hostname)) {
-      host.appendChild(el("span", "agent-sid", `#${a.id.slice(0, 8)}`));
-    }
+    host.appendChild(el('span','agent-sid',`#${a.id.slice(0,8)}`));
     main.appendChild(host);
 
-    const meta = [a.status, a.connected ? "connected" : "offline", a.os, a.last_ip].filter(Boolean);
+    const meta = [a.status, a.connected ? 'connected' : 'offline', a.distribution ? `${a.distribution} ${a.release}` : a.os, a.last_ip,'Inventory: '+a.coverage].filter(Boolean);
     if (a.mode === "monitor") meta.push("Inventory only · tasks disabled");
     if (a.session) meta.push("Session: " + a.session.phase);
     if (a.context_statement) meta.push(a.context_statement);
@@ -1380,9 +1340,5 @@ $("#inventory-task").addEventListener("click", openAskModal);
 $("#inventory-clear").addEventListener("click", () => {
   $("#groups").value = "";
   state.selectedTargets.clear();
-  renderInventory();
-});
-$("#inventory-search").addEventListener("input", (e) => {
-  state.inventorySearch = e.target.value;
   renderInventory();
 });

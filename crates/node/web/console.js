@@ -7,7 +7,12 @@ const stages = ['Detected', 'Reviewed', 'Remediation pending', 'Verified', 'Reso
 let polling = false, queued = false, lastReport;
 
 function navigate() {
-  const route = location.hash.slice(1);
+  clearTimeout(fleetTimer);
+  const route = location.hash.slice(1).split('?')[0];
+  if(route==='inventory')fleetRoute();
+  if(route==='mitigations')planRoute();
+  if(route==='history')populateHistoryFilter();
+  if(route==='advisories'&&location.hash.includes('?')){$('#intel-q').value=new URLSearchParams(location.hash.split('?')[1]).get('q')||'';$('#intel-filter').value='';intelOffset=0;}
   const task = /^task\/([0-9a-f-]{36})$/i.exec(route);
   const page = pages.find(a => a.hash === '#' + (task ? 'asks' : route)) || pages[0];
   for (const a of pages) {
@@ -31,14 +36,14 @@ async function refreshAll() {
   if (polling) { queued = true; return; }
   polling = true;
   try {
-    await loadAgents();
+    await loadFleetSummary();
     const status = loadStatus();
-    const work = [status, loadApprovals()];
+    const work = [status, state.tab==='approvals'?loadApprovals():loadApprovalCount()];
     if (!$('#asset-overlay').classList.contains('hidden')) work.push(refreshAssetProfile());
     switch (state.currentView) {
       case 'overview': work.push(overview()); break;
       case 'task': work.push(taskDetail(state.taskId)); break;
-      case 'inventory': work.push(loadProbes().then(loadProbeDetail)); break;
+      case 'inventory': work.push(refreshFleet(),loadProbes().then(loadProbeDetail)); break;
       case 'procedures': work.push(loadProcedures()); break;
       case 'health': work.push(health(),status.then(loadMonitoring)); break;
       case 'usage': work.push(loadUsage()); break;
@@ -77,12 +82,12 @@ function line(label, value, dest) {
   row.append(el('span','',label),el('strong','',value));
   return row;
 }
-function connected() { return state.agents.filter(a => a.connected).length; }
+function connected() { return state.fleet.connected; }
 async function overview() {
   state.overview = await api('/api/overview');
 }
 function renderOverview() {
-  const online = connected(), total = state.agents.length, pending = state.approvals.length;
+  const online = connected(), total = state.fleet.total, pending = state.pendingCount||0;
   const {open,critical,resolved,recent} = state.overview;
   const failures = recent.filter(failureReason).length;
   const stats = [
@@ -96,18 +101,10 @@ function renderOverview() {
     card.append(el('strong','',value),el('span','',desc + ' →'));
     return card;
   }));
-  $('#tiles').replaceChildren(...state.agents.map(a => {
-    const tile = el('button',a.connected ? 'online' : 'offline',a.connected ? '✓' : '–');
-    tile.title = a.hostname + ' · ' + (a.connected ? 'Connected' : 'Offline');
-    tile.setAttribute('aria-label',tile.title);
-    tile.onclick = () => openAgentDetail(a);
-    return tile;
-  }));
-  $('#legend').textContent = total ? `${online} connected · ${total-online} offline` : 'No agents yet. Enroll your first agent using the node CLI, then review its connection here.';
-  const active = state.agents.filter(a => a.session);
-  $('#sessions').replaceChildren(...active.slice(0,3).map(a => line(a.hostname,a.session.phase,'inventory')));
-  if (active.length > 3) $('#sessions').append(link(active.length + ' active sessions · View fleet →','inventory'));
-  $('#attention').replaceChildren(line('Awaiting approval',pending,'approvals'),line('Offline agents',total-online,'inventory'),line('Failures in last ' + recent.length + ' steps',failures,'history'));
+  renderFleetGroups(globalFleet,$('#fleet-overview'),'platform',{});
+  $('#legend').textContent = total ? `Software inventory · as of ${new Date(globalFleet.as_of).toLocaleTimeString()} · not a protection verdict` : 'No agents yet. Enroll your first agent using the node CLI.';
+  $('#sessions').replaceChildren(...['missing','partial','stale'].map(key=>line('Inventory · '+key,state.fleet[key],fleetLink({coverage:key}))));
+  $('#attention').replaceChildren(line('Awaiting approval',pending,'approvals'),line('Offline agents',total-online,fleetLink({connection:'Offline'})),link('Investigate control drift →','mitigations?posture=drift'),line('Failures in last ' + recent.length + ' steps',failures,'history'));
   $('#feed').replaceChildren(...recent.slice(0,7).map(r => {
     const row = link('',r.ask_id ? 'task/' + r.ask_id : 'history','event');
     const time = el('time','',fmtWhen(r.created_at));
@@ -191,12 +188,11 @@ function renderDefaults(s) {
   state.traffic = s.traffic;
   state.diagnostics = s.diagnostics;
   if (state.currentView === 'settings' && s.provider_settings) loadProviderSettings();
-  const active = state.agents.filter(a => a.status === 'active');
-  const modes = ['monitor', 'passive', 'moderate', 'aggressive'];
-  const counts = modes.map(m => [m,active.filter(a => a.mode === m).length]);
-  const summary = counts.filter(([,n]) => n).map(([mode,n]) => n + ' ' + mode).join(' · ');
+  const counts = Object.entries(state.fleet.modes);
+  const summary = counts.filter(([,n]) => n).map(([mode,n]) => numberOf(n) + ' ' + mode).join(' · ');
   const processing = s.external_processing ? 'External provider configured' : 'Loopback endpoint configured';
-  $('#mode-summary').textContent = (summary || 'No active agents') + ' · ' + (s.external_processing ? 'External AI' : 'Loopback AI');
+  $('#mode-summary').textContent = (state.fleet.active ? numberOf(state.fleet.active)+' active' : 'No active agents') + ' · ' + (s.external_processing ? 'External AI' : 'Loopback AI');
+  $('#mode-summary').title=summary;
   const r = s.retention;
   if (!r) return;
   const retention = days => !r.enabled ? 'Pruning disabled' : days ? days + ' days' : 'No expiry';
@@ -215,7 +211,7 @@ function renderDefaults(s) {
 function renderHealth() {
   renderMonitoring();
   const enabled = state.procedures.filter(p => p.enabled).length;
-  $('#components').replaceChildren(line('Node API','Responding'),line('Database','Read successful'),line('Planner configuration',state.planner + ' · configured'),line('Enabled schedules',enabled,'procedures'),line('Connected agents',connected() + ' / ' + state.agents.length,'inventory'),line('Change dispatch',state.blastPaused ? 'Paused' : 'Subject to policy'));
+  $('#components').replaceChildren(line('Node API','Responding'),line('Database','Read successful'),line('Planner configuration',state.planner + ' · configured'),line('Enabled schedules',enabled,'procedures'),line('Connected agents',connected() + ' / ' + state.fleet.total,'inventory'),line('Change dispatch',state.blastPaused ? 'Paused' : 'Subject to policy'));
   const days = new Map();
   for (const r of state.outcomes) {
     if (!days.has(r.day)) days.set(r.day,[]);
@@ -224,7 +220,7 @@ function renderHealth() {
   $('#trend').replaceChildren(...Array.from(days,([day,items]) => line(day,items.join(' · '))));
   if (!days.size) $('#trend').textContent = 'No instruction records in this period.';
   const monitoring = state.monitoring ? {...state.monitoring, agents:undefined} : undefined;
-  lastReport = {monitoring,traffic:state.traffic,diagnostics:state.diagnostics,asOf:new Date().toISOString(),connected:connected(),agents:state.agents.length,enabledSchedules:enabled,paused:state.blastPaused,outcomes:state.outcomes};
+  lastReport = {monitoring,traffic:state.traffic,diagnostics:state.diagnostics,asOf:new Date().toISOString(),connected:connected(),agents:state.fleet.total,enabledSchedules:enabled,paused:state.blastPaused,outcomes:state.outcomes};
 }
 $('#report').onclick = () => {
   if (!lastReport) return;
@@ -235,13 +231,16 @@ $('#report').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 };
 
+let findingOffset=0,findingSeq=0,findingTimer;
 async function loadFindings() {
-  const findings = await api('/api/findings');
-  const snapshot = JSON.stringify([findings,state.agents.map(a => [a.id,a.hostname,a.latest_findings])]);
+  const seq=++findingSeq;
+  const params=new URLSearchParams({offset:findingOffset,q:$('#find-search').value,resolved:$('#include-resolved').checked});
+  const [findings,summaries] = await Promise.all([api('/api/findings?'+params),api('/api/fleet/summaries')]);
+  if(seq!==findingSeq)return;
+  const snapshot = JSON.stringify([findingOffset,findings,summaries]);
   if (snapshot === state.findingsSnapshot) return;
   state.findingsSnapshot = snapshot;
   state.findings = findings;
-  const summaries = state.agents.filter(a => a.latest_findings);
   const expanded = new Set(Array.from(document.querySelectorAll('#summaries details[open]'), d => d.dataset.agent));
   $('#summaries').replaceChildren(...summaries.map(a => {
     const section = el('details');
@@ -268,8 +267,7 @@ $('#record').onsubmit = async e => {
   finally { e.submitter.disabled = false; }
 };
 function renderFindings() {
-  const q = $('#find-search').value.toLowerCase();
-  const rows = (state.findings || []).filter(f => (f.stage < 4 || $('#include-resolved').checked) && [f.title,f.evidence,f.severity,stages[f.stage]].join(' ').toLowerCase().includes(q));
+  const rows = state.findings.slice(0,50);
   $('#issues').replaceChildren(...rows.map(f => {
     const card = el('article');
     card.append(line(f.severity + ' · ' + f.title,stages[f.stage]),el('p','',f.evidence),el('small','',new Date(f.created_at).toLocaleString()));
@@ -287,8 +285,9 @@ function renderFindings() {
     return card;
   }));
   if (!rows.length) $('#issues').textContent = 'No matching findings.';
+  $('#issues').append(pageButtons(findingOffset,50,state.findings.length,n=>{findingOffset=n;return loadFindings();}));
 }
-$('#find-search').oninput = $('#include-resolved').onchange = renderFindings;
+$('#find-search').oninput = $('#include-resolved').onchange = ()=>{findingOffset=0;clearTimeout(findingTimer);findingTimer=setTimeout(()=>loadFindings().catch(e=>toast(e.message,'bad')),250);};
 
 $('#compose').onsubmit = e => {
   e.preventDefault();
@@ -301,7 +300,6 @@ $('#suggestions').onclick = e => {
   $('#prompt').focus();
 };
 $('#task-filter').oninput = e => { state.askFilter = e.target.value.toLowerCase().trim(); renderAsks(); };
-$('#connection').onchange = renderInventory;
 const groups = new Map(JSON.parse(localStorage.getItem('ainguard.groups') || '[]'));
 function groupOptions() {
   $('#groups').replaceChildren(new Option('Saved selections',''),...Array.from(groups.keys(),name => new Option(name,name)));
@@ -316,10 +314,12 @@ $('#save-group').onclick = () => {
   groupOptions();
   $('#groups').value = name;
 };
-$('#groups').onchange = e => {
+$('#groups').onchange = async e => {
   const ids = groups.get(e.target.value);
   if (!ids) return;
-  if (ids.some(id => !eligibleAgent(agentById(id)))) {
+  const hosts=await resolveAgents(ids).catch(()=>[]);
+  if (ids!==groups.get(e.target.value))return;
+  if (hosts.length!==ids.length||hosts.some(a=>!eligibleAgent(a))) {
     e.target.value = '';
     return toast('Some saved agents are unavailable. Current selection unchanged.','bad');
   }
@@ -359,6 +359,7 @@ $('#frequency').onchange = $('#clock').onchange = () => {
 function filterPages() {
   const matches = pages.filter(a => a.textContent.toLowerCase().includes($('#jump-search').value.toLowerCase()));
   $('#destinations').replaceChildren(...matches.map(a => link(a.textContent,a.hash.slice(1))));
+  searchPalette();
 }
 $('#jump').onclick = () => {
   $('#jump-search').value = '';
@@ -367,7 +368,10 @@ $('#jump').onclick = () => {
   $('#jump-search').focus();
 };
 $('#jump-search').oninput = filterPages;
-$('#jump-search').onkeydown = e => { if (e.key === 'Enter') $('#destinations a')?.click(); };
+$('#jump-search').onkeydown = e => {
+  if(e.key==='Escape'){e.preventDefault();$('#palette').close();}
+  if(e.key==='Enter'){e.preventDefault();$('#destinations a')?.click();}
+};
 $('#destinations').onclick = () => $('#palette').close();
 document.addEventListener('keydown',e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -376,7 +380,7 @@ document.addEventListener('keydown',e => {
   }
 });
 // Keep filter choices per browser tab. Never persist task text or evidence here.
-for (const id of ['connection','history-failures','include-resolved']) {
+for (const id of ['history-failures','include-resolved']) {
   const input = $('#' + id);
   const key = 'ainguard.filter.' + id;
   const checked = input.type === 'checkbox';
@@ -386,4 +390,4 @@ for (const id of ['connection','history-failures','include-resolved']) {
 }
 window.addEventListener('hashchange',navigate);
 navigate();
-setInterval(() => { if (!document.hidden && !polling && $('#token-overlay').classList.contains('hidden')) refreshAll(); },5000);
+setInterval(() => { if (!document.hidden && !polling && $('#token-overlay').classList.contains('hidden') && !$('#asset-overlay:not(.hidden)')) refreshAll(); },15000);

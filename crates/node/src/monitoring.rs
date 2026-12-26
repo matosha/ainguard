@@ -131,6 +131,7 @@ struct Totals {
 #[derive(Serialize, sqlx::FromRow)]
 struct Agent {
     id: uuid::Uuid,
+    hostname: String,
     agent_uptime_secs: Option<i64>,
     last_seen_at: Option<DateTime<Utc>>,
     #[sqlx(skip)]
@@ -177,10 +178,9 @@ pub async fn report(
         (SELECT database_bytes FROM node_traffic_minutes WHERE database_bytes IS NOT NULL ORDER BY bucket DESC LIMIT 1) AS database_bytes,
         (SELECT database_bytes FROM node_traffic_minutes WHERE database_bytes IS NOT NULL AND bucket BETWEEN now()-interval '24 hours 5 minutes' AND now()-interval '24 hours' ORDER BY bucket DESC LIMIT 1) AS previous_bytes,
         min(bucket) AS first_sample FROM node_traffic_minutes").fetch_one(&state.pool).await?;
-    let mut agents = sqlx::query_as::<_,Agent>("SELECT id,agent_uptime_secs,last_seen_at FROM agents WHERE status='active' ORDER BY hostname,id").fetch_all(&state.pool).await?;
-    let usage = traffic::agents();
+    let mut agents = sqlx::query_as::<_,Agent>("SELECT id,hostname,agent_uptime_secs,last_seen_at FROM agents WHERE status='active' ORDER BY lower(hostname) COLLATE \"C\",id LIMIT 100").fetch_all(&state.pool).await?;
     for agent in &mut agents {
-        agent.traffic = usage.get(&agent.id).copied();
+        agent.traffic = traffic::agent(agent.id);
     }
     let inference = *INFERENCE.lock().unwrap();
     Ok(Json(

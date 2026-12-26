@@ -5,7 +5,7 @@
 The first 11 migrations are unchanged from the public v0.1.0-alpha tag. Use the same PostgreSQL 19 database, node CA and enrolled agent state for this upgrade. **Do not run `ca init` again.** The new agent check-in fields are optional; update the node first.
 
 1. Pause schedules and allow active tasks to finish. Stop the node and make a verified backup of the database, private configuration, CA material and current executables. Rehearse recovery on an isolated copy.
-2. Build the new checkout with `cargo build --locked --release --workspace`. Replace the node executable and run `ainguard-node --config /path/to/node.toml migrate` with its service environment. The expected total is 21 successful migrations. Merge the `classify-windows-program-inventory` rule from `config/policy.toml` into custom policies if you want the exact registry query classified as read-only. Upgrade Windows agents as well to use native command execution instead of requiring `sh`.
+2. Build the new checkout with `cargo build --locked --release --workspace`. Replace the node executable and run `ainguard-node --config /path/to/node.toml migrate` with its service environment. The expected total is 22 successful migrations. Merge the `classify-windows-program-inventory` rule from `config/policy.toml` into custom policies if you want the exact registry query classified as read-only. Upgrade Windows agents as well to use native command execution instead of requiring `sh`.
 3. Start the node and refresh the browser. Confirm `/healthz`, console authentication, provider settings and agent check-ins. Update each agent with its existing state directory; do not enroll it a second time.
 4. Review [profile opt-in](operations-console.md#asset-profiles) and [monitoring retention](operations-console.md#monitoring-history-and-resources) before restoring schedules. No historical bandwidth is reconstructed. The database growth comparison needs a 24-hour baseline.
 
@@ -16,6 +16,10 @@ Migrations are forward-only. To roll back, stop the new services and restore the
 Start with an empty PostgreSQL database, a dedicated node CA directory and a separate state directory for each new agent. The Community Preview has its own schema baseline. **Do not point the preview at a database from a development build.** Its migration checksums can differ. Never clear migration records or overwrite an existing CA to force an upgrade.
 
 Keep any previous installation, configuration and verified backups separate. Follow the [deployment guide](deployment.md) to initialise a fresh installation. The console uses only its own AInguard browser settings. Enter the new operator token when prompted and recreate saved selections as needed.
+
+## Fleet explorer rollout
+
+Migration `0022_fleet_explorer.sql` builds indexes and backfills a narrow coverage table. Budget maintenance time and disk space on large existing fleets; index creation can block writes. Migrate legacy `GET /api/agents` callers to [paged fleet reads](operations-console.md#fleet-api-migration) before exceeding 100 agents. Check your scheduled probes and procedures: runs over 100 targets are refused, not partially dispatched. A saved search does not authorize bulk execution. No new agent is required for paging; distribution-specific version reviews require an agent reporting distribution evidence.
 
 ## Configuration checklist
 

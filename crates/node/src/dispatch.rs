@@ -17,5 +17,6 @@ pub async fn build_state(config: &NodeConfig, pool: Pool) -> anyhow::Result<AppS
         planner,
         enroll_failures: Arc::new(Mutex::new(HashMap::new())),
         silence: Arc::new(SilenceState::default()),
+        fleet_summary: Default::default(),
     })
 }

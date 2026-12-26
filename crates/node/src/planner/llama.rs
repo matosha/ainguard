@@ -113,7 +113,10 @@ impl LlamaClient {
                 "circuit open for {secs}s more"
             )));
         }
-        let result = self.invoke(system, user).await;
+        let result = self
+            .invoke(system, user, self.max_tokens)
+            .await
+            .map(|(text, _)| text);
         if result.is_ok() {
             self.breaker.record_success();
         } else {
@@ -122,7 +125,24 @@ impl LlamaClient {
         result
     }
 
-    pub(super) async fn invoke(&self, system: &str, user: &str) -> Result<String, LlamaError> {
+    pub(super) async fn probe(
+        &self,
+        system: &str,
+        user: &str,
+    ) -> Result<(String, Option<u64>), LlamaError> {
+        if self.max_tokens < 80 {
+            return self.invoke(system, user, self.max_tokens).await;
+        }
+        self.invoke("You are a JSON echo service. Copy the user JSON verbatim. No other fields.",
+            r#"Return exactly this JSON object without extra fields: {"ok":true,"sample":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}"#,128).await
+    }
+
+    async fn invoke(
+        &self,
+        system: &str,
+        user: &str,
+        limit: u32,
+    ) -> Result<(String, Option<u64>), LlamaError> {
         let req = ChatRequest {
             model: &self.model,
             messages: vec![
@@ -136,7 +156,7 @@ impl LlamaClient {
                 },
             ],
             temperature: self.temperature,
-            max_tokens: self.max_tokens,
+            max_tokens: self.max_tokens.min(limit),
             cache_prompt: self.cache_prompt,
             response_format: ResponseFormat {
                 kind: "json_object",
@@ -186,12 +206,17 @@ impl LlamaClient {
         let parsed: ChatResponse = serde_json::from_slice(&data)
             .map_err(|_| LlamaError::BadResponse("invalid chat response".into()))?;
         crate::monitoring::tokens(&parsed.usage);
+        let generated = parsed.usage["completion_tokens"]
+            .as_u64()
+            .or_else(|| parsed.usage["output_tokens"].as_u64())
+            .filter(|n| *n > 0 && *n <= u64::from(req.max_tokens));
         parsed
             .choices
             .into_iter()
             .next()
             .map(|c| c.message.content)
             .filter(|text| !text.trim().is_empty())
+            .map(|text| (text, generated))
             .ok_or_else(|| LlamaError::BadResponse("empty response".into()))
     }
 }

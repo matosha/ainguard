@@ -88,7 +88,17 @@ pub struct Observation {
     pub ok: bool,
     pub message: String,
     latency_ms: u64,
+    output_tokens: Option<u64>,
+    output_tps: Option<f64>,
     at: chrono::DateTime<chrono::Utc>,
+}
+
+// End-to-end throughput, including queueing and prompt prefill. Tiny
+// responses are not a useful basis for extrapolating capacity.
+fn output_rate(tokens: Option<u64>, elapsed: f64) -> Option<f64> {
+    tokens
+        .filter(|n| *n >= 16 && elapsed.is_finite() && elapsed > 0.0)
+        .map(|n| n as f64 / elapsed)
 }
 
 impl Observation {
@@ -120,6 +130,8 @@ impl Observation {
             ok,
             message,
             latency_ms: start.elapsed().as_millis() as u64,
+            output_tokens: None,
+            output_tps: None,
             at: chrono::Utc::now(),
         }
     }
@@ -220,8 +232,17 @@ impl Providers {
             active.client.clone()
         };
         let start = std::time::Instant::now();
-        let result = client.test().await;
-        let observation = Observation::record(start, &result, true);
+        let mut tokens = None;
+        let result = client.test().await.map(|(text, count)| {
+            tokens = count;
+            text
+        });
+        let elapsed = start.elapsed().as_secs_f64();
+        let mut observation = Observation::record(start, &result, true);
+        if observation.ok {
+            observation.output_tokens = tokens;
+            observation.output_tps = output_rate(tokens, elapsed);
+        }
         crate::monitoring::inference(start.elapsed(), observation.ok, true);
         let mut active = self.0.write().await;
         if !Arc::ptr_eq(&active.client, &client) {
@@ -244,12 +265,13 @@ impl Providers {
         )
     }
 
-    pub async fn settings(&self) -> (Uuid, Preferences, bool) {
+    pub async fn settings(&self) -> (Uuid, Preferences, bool, Option<Observation>) {
         let active = self.0.read().await;
         (
             active.revision,
             active.preferences.clone(),
             active.overridden,
+            active.last_test.clone(),
         )
     }
 
@@ -293,6 +315,14 @@ impl Providers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_report_rates_for_usable_samples() {
+        assert_eq!(output_rate(Some(90), 10.0), Some(9.0));
+        assert_eq!(output_rate(None, 10.0), None);
+        assert_eq!(output_rate(Some(4), 1.0), None);
+        assert_eq!(output_rate(Some(80), 0.0), None);
+    }
 
     #[test]
     fn profiles_are_independent_and_credentials_are_not_preferences() {

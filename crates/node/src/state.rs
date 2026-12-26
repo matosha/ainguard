@@ -63,6 +63,7 @@ pub struct AppState {
     pub enroll_failures: Arc<Mutex<HashMap<IpAddr, (u32, Instant)>>>,
     /// Which agents the silence task currently considers silent.
     pub silence: Arc<SilenceState>,
+    pub fleet_summary: Arc<tokio::sync::Mutex<Option<(Instant, serde_json::Value)>>>,
 }
 
 /// The set of agents currently flagged silent, plus its size for the metric.

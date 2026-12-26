@@ -27,6 +27,7 @@ pub struct Settings {
     active: Preferences,
     overridden: bool,
     profiles: Vec<ProfileView>,
+    last_test: Option<crate::planner::providers::Observation>,
 }
 
 pub async fn get(State(state): State<AppState>) -> Json<Settings> {
@@ -52,12 +53,13 @@ pub async fn get(State(state): State<AppState>) -> Json<Settings> {
             })
         })
         .collect();
-    let (revision, active, overridden) = state.planner.llm.settings().await;
+    let (revision, active, overridden, last_test) = state.planner.llm.settings().await;
     Json(Settings {
         revision,
         active,
         overridden,
         profiles,
+        last_test,
     })
 }
 

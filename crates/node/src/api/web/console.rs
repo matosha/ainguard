@@ -14,9 +14,20 @@ pub(super) struct Finding {
     updated_at: DateTime<Utc>,
 }
 
-pub(super) async fn list(State(s): State<AppState>) -> Result<Json<Vec<Finding>>, ApiError> {
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(super) struct FindingsQuery {
+    q: String,
+    resolved: Option<bool>,
+    offset: i64,
+}
+pub(super) async fn list(
+    State(s): State<AppState>,
+    Query(q): Query<FindingsQuery>,
+) -> Result<Json<Vec<Finding>>, ApiError> {
     Ok(Json(
-        sqlx::query_as("SELECT * FROM console_findings ORDER BY updated_at DESC")
+        sqlx::query_as("SELECT * FROM console_findings WHERE ($1 OR stage<4) AND strpos(lower(concat_ws(' ',title,evidence,severity,(ARRAY['Detected','Reviewed','Remediation pending','Verified','Resolved'])[stage+1])),lower($2))>0 ORDER BY updated_at DESC,id LIMIT 51 OFFSET $3")
+            .bind(q.resolved.unwrap_or(true)).bind(q.q).bind(q.offset.max(0))
             .fetch_all(&s.pool)
             .await?,
     ))
