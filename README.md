@@ -11,17 +11,18 @@
 > [!WARNING]
 > **Experimental software — Community Preview**
 >
-> AInguard can perform privileged operations on managed hosts. Use it only on systems you own or are explicitly authorized to administer. **Passive mode is not read-only:** it can permit package changes.
+> AInguard can perform privileged operations on managed hosts. Use it only on systems you own or are explicitly authorized to administer. **New CLI enrollment keys default to Moderate.** Package changes and recognized service restarts can run automatically. Passive also permits package changes. Use `--mode monitor` for inventory only.
 >
 > AI recommendations can be wrong. Test in an isolated environment, verify that you can restore your backups, and review scheduled work before enrolling hosts. AInguard is provided without warranty and does not replace professional security oversight. See the [disclaimer and operator responsibilities](DISCLAIMER.md).
 
-## Community Preview · v0.2.0-alpha
+## Community Preview · current development branch
 
-- **Fleet → Details:** inspect host and agent uptime, authenticated traffic and recent activity. Opt in on individual agents to see CPU, memory, system volume and OS details.
-- **Node health:** see inbound and outbound MB/s every five seconds, compare UTC day and month totals, and explore up to 30 days of traffic history.
-- **Settings → AI provider:** select a node-approved profile and model, test without sending fleet data and check latency and retry cooldowns.
+- **Fleet → Details → Refresh Context** requests new measurements without dispatching a shell command. Hardware, software and package paths have separate [local opt-ins](docs/operations-console.md#asset-profiles).
+- **Software usage** starts empty. Search by package, asset name or version prefix to compare observations across Windows and Linux.
+- **Mitigations → Review inventory** opens a local advisory review without requiring a check set. Add notes or request optional web research, then review the package mapping before comparing versions.
+- **Task details** groups steps by asset. Compare the command's exit status with the separate assessment of whether it achieved the goal.
 
-This is a **source-only prerelease**. Upgrading from v0.1.0-alpha? Read the [migration and backup instructions](docs/upgrade.md) before starting the new node.
+This is a **source-only prerelease**. The current branch includes changes since v0.2.0-alpha. Read the [migration and backup instructions](docs/upgrade.md) before starting a new node binary.
 
 ## From a question to a maintenance decision
 
@@ -29,17 +30,35 @@ This is a **source-only prerelease**. Upgrading from v0.1.0-alpha? Read the [mig
 
 ![AInguard overview showing a fictional fleet, connectivity, pending decisions and recent activity](docs/assets/console-overview.png)
 
-*The screenshots and [demo video](docs/assets/ainguard-demo.mp4) use fictional hosts, measurements and results. The video shows an opt-in asset profile, traffic history, a local model test and an update review on two Linux hosts.*
+*Screenshots use fictional data. The [24-second demo](docs/assets/ainguard-demo.mp4) shows the earlier v0.2.0-alpha interface.*
 
 1. **Check the fleet.** Review connectivity and active sessions. A connected agent is not necessarily a healthy host.
 2. **Choose the scope.** Select eligible hosts and review the task before submitting it. Update review uses package metadata and does not install updates.
 3. **Compare the results.** Open a run to see each host’s outcome. Use Approvals to review operations that need a decision.
-4. **Record follow-up.** Track findings and supporting evidence separately from AI summaries. Export seven days of aggregate instruction counts from Node health.
+4. **Group related work.** Use Labels across assets, tasks, schedules and advisories. Export seven days of aggregate instruction counts from Node health.
 
 <details>
-<summary>See asset profiles, traffic history and AI settings</summary>
+<summary>Compare software, refresh an asset and group work by label</summary>
+
+![Software usage filtered to apt, with installed versions, paths and observation times on six Linux hosts](docs/assets/console-usage.png)
 
 ![An opt-in asset profile with memory, disk space, uptime and agent identity](docs/assets/console-profile.png)
+
+![The lab label groups three assets, a schedule and a task](docs/assets/console-labels.png)
+
+</details>
+
+<details>
+<summary>Review an advisory before running approved checks</summary>
+
+![Mitigation assurance lets operators start an inventory review without an approved check set](docs/assets/console-mitigations.png)
+
+![A fictional advisory with additional context, package comparison and per-host evidence](docs/assets/console-advisory.png)
+
+</details>
+
+<details>
+<summary>Inspect node traffic and AI settings</summary>
 
 ![Node health showing traffic by channel, a 24-hour chart, resource readings and inference usage](docs/assets/console-health.png)
 
@@ -52,20 +71,13 @@ This is a **source-only prerelease**. Upgrading from v0.1.0-alpha? Read the [mig
 
 ![Recent manual and scheduled tasks with one run expanded](docs/assets/console-tasks.png)
 
-![Two completed steps showing different package review results for two fictional hosts](docs/assets/console-result.png)
-
-</details>
-
-<details>
-<summary>See how operators track findings</summary>
-
-![Operator findings with evidence, review stages and follow-up actions](docs/assets/console-findings.png)
+![Task details comparing OpenSSL versions, commands and verification reasons on Linux and Windows](docs/assets/console-result.png)
 
 </details>
 
 ## Choose how much to automate
 
-New enrollment keys default to **Monitor**. It reports connectivity and basic inventory without accepting remote instructions. Choose an execution mode only when you want a host to run tasks.
+New CLI enrollment keys default to **Moderate**, which allows package changes and recognized service restarts without a separate approval. Use `key create --mode monitor` for inventory and connectivity only.
 
 | Operation | Monitor | Passive | Moderate | Aggressive |
 | --- | --- | --- | --- | --- |
@@ -158,7 +170,7 @@ Project maintainers do not receive fleet data by default. A loopback endpoint ca
 
 | Guide | Contents |
 | --- | --- |
-| [Console quick start](QUICK_START_UI.md) · [Operations console](docs/operations-console.md) | Navigation, dashboard, task results, findings and reports |
+| [Console quick start](QUICK_START_UI.md) · [Operations console](docs/operations-console.md) | Navigation, dashboard, task results, labels and reports |
 | [Privacy](PRIVACY.md) | Data flows, third-party services, retention and operator responsibilities |
 | [Disclaimer](DISCLAIMER.md) | Authorized use, operational risks and operator responsibilities |
 | [Operator manual](docs/user-manual.md) | Agent lifecycle, approvals and configuration |

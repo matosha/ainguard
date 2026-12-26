@@ -8,7 +8,7 @@ This is a community planning document, not a release schedule. Version numbers i
 
 ## Community Preview · v0.2.0-alpha
 
-The preview includes a self-hosted node, enrolled agents, an operations console, approval workflows, scheduled maintenance reviews, operator-recorded findings and aggregate reports. New agents default to Monitor mode, which reports connectivity and basic inventory without executing remote instructions. New schedules start paused.
+The preview includes a self-hosted node, enrolled agents, an operations console, approval workflows, scheduled maintenance reviews, labels and aggregate reports. New CLI enrollment keys default to Moderate; select Monitor for inventory without remote instructions. New schedules start paused.
 
 The preview does **not** continuously ingest security advisories, automatically mitigate unpatched issues, maintain a continuous inventory of running applications or enforce a learned firewall policy.
 
@@ -17,7 +17,7 @@ This preview adds optional asset hardware reports, per-agent bandwidth, 35 days 
 ## Backlog
 
 - **Windows extended inventory opt-in:** document and test a guided enable/disable workflow with a clear data preview. Keep reporting off by default. The existing per-agent marker file remains available to operators who explicitly opt in.
-- **Read-only AI assistant:** answer questions from existing inventory and findings without creating tasks, issuing commands or changing policy.
+- **Read-only AI assistant:** answer questions from existing inventory and advisory notes without creating tasks, issuing commands or changing policy.
 - **Guided setup and accessibility:** review effective permissions and privacy settings, support sign-out and let operators choose whether to remember a session.
 - **Lifecycle management:** drain active tasks before shutdown and improve service installation and recovery.
 

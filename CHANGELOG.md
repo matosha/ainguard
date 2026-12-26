@@ -11,6 +11,23 @@ breaking changes; they will be listed here under `### Changed` or
 
 ## [Unreleased]
 
+### Added
+
+- Request fresh, locally enabled inventory from **Fleet → Details**. Optional package paths require a separate `package-paths.enabled` marker on the agent.
+- Group assets, advisories, mitigation plans, tasks, schedules, steps, sessions and enrollment keys with searchable labels.
+- Start a local advisory review without an approved recipe. Save context by hand or request a draft from Parallel with a node-side API key and per-request confirmation.
+
+### Changed
+
+- **Enrollment default:** CLI binding keys now default to **Moderate**, which permits automatic package changes and recognized service restarts. Specify `--mode monitor` for inventory only. Existing enrollments are unaffected.
+- Software usage opens empty. Search by package, asset or version prefix. `GET /api/usage` now returns at most 100 results and a `next` cursor instead of using offsets.
+- Task details group attempts by asset and separate execution state, goal verification, commands and output.
+- Apply [migrations 0023 and 0024](docs/upgrade.md) before upgrading agents. Allow time for index creation on large software inventories.
+
+### Removed
+
+- Retired the manual Findings tracker, dashboard counts, `/api/findings` routes and `/api/fleet/summaries`. Migration 0023 preserves existing operator entries in `archived_operator_records`. Individual asset profiles still show planner summaries.
+
 ## [0.2.0-alpha] - 2026-12-24
 
 ### Added

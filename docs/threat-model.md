@@ -540,9 +540,9 @@ whatever endpoint serves them. Supply-chain integrity of the Rust build.
 
 ---
 
-### Operator findings and browser state
+### Shared operator data and browser state
 
-The console shares one operator authorization boundary. Finding notes are plain text in PostgreSQL, not signed attestations. A stage of Verified records an operator decision, not a machine guarantee. These records are independent of agent deletion and instruction retention. Do not put sensitive output into them. Browser-local selections are convenience data, not authorization boundaries.
+Labels and advisory notes are plain text in PostgreSQL. All console operators share them. Do not enter secrets. External research is opt-in per request; the node sends a validated public advisory ID, not asset information or notes. Responses are untrusted drafts, never executable instructions or proof. Browser-local selections are not authorization boundaries.
 
 ## 6. Operator responsibilities
 

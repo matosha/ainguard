@@ -525,11 +525,9 @@ ainguard-node --config /etc/ainguard-node/node.toml key create \
   --mode monitor --label "web-server-01"
 ```
 
-`--mode` defaults to `monitor` (inventory and connectivity, no remote commands). Other modes:
-`passive` (installs auto, restarts and reboots need approval), `moderate`
-(reboots need approval), `aggressive` (everything auto, including
-`systemctl reboot`). The key is printed exactly once — only its SHA-256 digest is
-stored — and expires after `--ttl-hours` (default 72).
+The example explicitly selects `monitor` for inventory and connectivity only. **Omitting `--mode` selects `moderate`**, which permits package changes and recognized service restarts without a separate approval. Reboots require approval. Passive requires approval for both restarts and reboots. Aggressive can also permit reboots. Unclassified commands require approval in every execution mode. Policy denials still apply. See the [mode matrix](user-manual.md#the-mode-matrix).
+
+The key is printed exactly once. Only its SHA-256 digest is stored. The key expires after `--ttl-hours` (default 72).
 
 ```bash
 ainguard-node --config /etc/ainguard-node/node.toml ca fingerprint
