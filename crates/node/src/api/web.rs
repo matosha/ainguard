@@ -48,6 +48,14 @@ pub fn web_router(state: AppState) -> Router {
         .route("/provider/test", post(providers::test))
         .route("/overview", get(console::overview))
         .route("/usage", get(usage::list))
+        .route(
+            "/advisories",
+            get(crate::intelligence::list).post(crate::intelligence::ingest),
+        )
+        .route(
+            "/advisories/{id}",
+            get(crate::intelligence::detail).put(crate::intelligence::map),
+        )
         .route("/outcomes", get(console::outcomes))
         .route("/findings", get(console::list).post(console::create))
         .route("/findings/{id}", post(console::advance))

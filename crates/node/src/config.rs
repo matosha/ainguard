@@ -24,6 +24,7 @@ pub struct NodeConfig {
     pub poll_interval_secs: u64,
     /// Continuous quiet observation window before suggesting a removal review.
     pub usage_dormancy_days: u32,
+    pub intelligence_sources: std::collections::BTreeMap<String, String>,
     /// Poll cadence while a session is mid-planning (burst loop).
     pub planning_poll_secs: u64,
     /// Re-assess cadence: a new session is started this many seconds after
@@ -253,6 +254,7 @@ impl Default for NodeConfig {
             web_token: None,
             poll_interval_secs: 300,
             usage_dormancy_days: 30,
+            intelligence_sources: Default::default(),
             planning_poll_secs: 5,
             session_interval_secs: 0,
             policy_path: None,
@@ -318,6 +320,19 @@ impl NodeConfig {
     }
 
     pub fn validate_service(&self) -> anyhow::Result<()> {
+        for (name, url) in &self.intelligence_sources {
+            let endpoint = reqwest::Url::parse(url)
+                .map_err(|_| anyhow::anyhow!("Invalid advisory source URL"))?;
+            anyhow::ensure!(
+                !name.trim().is_empty()
+                    && !name.starts_with("manual:")
+                    && name.len() <= 80
+                    && endpoint.scheme() == "https"
+                    && endpoint.username().is_empty()
+                    && endpoint.password().is_none(),
+                "Use named HTTPS intelligence sources without embedded credentials"
+            );
+        }
         if let Some(addr) = self.listen_web {
             anyhow::ensure!(addr.ip().is_loopback(), "listen_web must use loopback");
             let token = self.web_token.as_deref().unwrap_or_default();

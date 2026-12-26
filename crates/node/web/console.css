@@ -114,6 +114,13 @@ main { width:100%; max-width:1500px; }
 .profile-body { overflow:auto; min-height:0; scrollbar-gutter:stable; padding-right:8px; }
 .profile-navigation { gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
 .usage-row { border-bottom:1px solid var(--border); padding:8px 0; overflow-wrap:anywhere; }
+#intel-list button { width:100%; padding:14px 0; border:0; border-bottom:1px solid var(--border); color:var(--text); cursor:pointer; background:transparent; text-align:left; }
+#intel-list button:hover { background:var(--bg-raise-2); }
+#intel-list small { display:block; margin-top:5px; }
+#intel-import textarea { flex:1 1 280px; min-height:80px; }
+#intel-detail details,#intel-sources { margin:12px 0; }
+#intel-detail summary,#advisories-view summary { cursor:pointer; }
+#intel-detail .line { flex-wrap:wrap; gap:8px; padding:10px 0; border-bottom:1px solid var(--border); }
 .usage-row summary { display:flex; flex-wrap:wrap; align-items:center; gap:10px; cursor:pointer; }
 .usage-row summary strong { flex:1 1 180px; }
 .usage-row .btn { margin:10px 0; }

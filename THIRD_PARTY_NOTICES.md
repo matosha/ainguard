@@ -8,7 +8,7 @@ The [Code of Conduct](CODE_OF_CONDUCT.md#attribution) is adapted from the [Contr
 
 ## Rust dependency inventory
 
-The table lists 314 external package versions in [Cargo.lock](Cargo.lock), including transitive, development, build and platform-specific dependencies. Each link points to the corresponding package version on crates.io. The licence expressions are reproduced as declared by upstream projects, including legacy notation. Not every package is included in every build.
+The table lists 315 external package versions in [Cargo.lock](Cargo.lock), including transitive, development, build and platform-specific dependencies. Each link points to the corresponding package version on crates.io. The licence expressions are reproduced as declared by upstream projects, including legacy notation. Not every package is included in every build.
 
 This inventory is not a substitute for the licence texts, copyright notices or other materials required when redistributing binaries or vendored source. Before distributing a build, check the packages and native components actually shipped, including bundled code in packages such as `aws-lc-sys` and `ring`. Include the applicable upstream licence texts and notices with the distribution. Review and refresh this inventory when changing the lockfile using `cargo metadata --locked --format-version 1`.
 
@@ -182,6 +182,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [regex-syntax](https://crates.io/crates/regex-syntax/0.8.12) | 0.8.12 | `MIT OR Apache-2.0` |
 | [reqwest](https://crates.io/crates/reqwest/0.13.5) | 0.13.5 | `MIT OR Apache-2.0` |
 | [ring](https://crates.io/crates/ring/0.17.14) | 0.17.14 | `Apache-2.0 AND ISC` |
+| [roxmltree](https://crates.io/crates/roxmltree/0.21.3) | 0.21.3 | `MIT OR Apache-2.0` |
 | [rust-embed](https://crates.io/crates/rust-embed/8.14.0) | 8.14.0 | `MIT` |
 | [rust-embed-impl](https://crates.io/crates/rust-embed-impl/8.14.0) | 8.14.0 | `MIT` |
 | [rust-embed-utils](https://crates.io/crates/rust-embed-utils/8.14.0) | 8.14.0 | `MIT` |

@@ -1,6 +1,6 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0017_usage.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0018_advisories.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 
@@ -58,6 +58,22 @@ Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>
 - **Activity** shows instruction history. The failure filter applies to the last 100 entries for the chosen scope.
 - **Node health** shows observed API/database reads, configured planner, and enabled schedule count. These do not prove planner or scheduler availability. The JSON report includes aggregate counts by UTC creation date and current instruction status for today and the preceding six days. It excludes task text and output.
 - **Settings** shows configured concurrency, AI processing and effective retention, and controls compact layout and saved selections. Policy is managed outside the console.
+
+## Threat intelligence
+
+No subscriptions are enabled by default. Configure `intelligence_sources = { vendor = "https://example.org/advisories.atom" }` at the top of node.toml, substitute an administrator-approved URL, and restart. The node fetches at startup, hourly, or on **Sync now**. Only configure trusted destinations; redirects are refused. Each source must fit in one page (8 MiB, 5,000 IDs, no pagination). **Sources & import** also accepts pasted documents up to 1 MiB. Names prefixed `manual:` distinguish imports. Do not put credentials in the feed name or content.
+
+**Sync now · ENISA EUVD exploited vulnerabilities** makes one request to `https://euvdservices.enisa.europa.eu/api/exploitedvulnerabilities`. It fetches the latest entries only, not the entire database. The import form also accepts this exact URL or the response JSON. CVE aliases link records to other sources; records without CVEs retain their EUVD ID. EUVD EPSS values are percentages. A populated `exploitedSince` marks known exploitation, not necessarily inclusion in CISA KEV. Review product mappings manually. For hourly refresh configure this URL under `intelligence_sources` with the name `"ENISA EUVD exploited"`.
+
+Supported inputs: RSS items, Atom entries, CISA KEV JSON, NVD 2.0 vulnerability results (English text and CVSS), FIRST EPSS JSON and normalized records such as this fictional example:
+
+```json
+{"id":"ADV-DEMO","title":"Example configuration issue","product":"example","version":"1.0","patch":"unavailable","mitigation":"Review vendor instructions before deployment."}
+```
+
+Use a CVE or stable `ADV-` ID. Entries without CVEs get a source-scoped ID based on GUID, link or title. Imports keep the first item per ID per document. New revisions replace only that source's record; the console shows the latest 50 revisions. A missing patch field is **unknown**. CVSS uses the maximum current source score; EPSS uses the latest supplied score. The inbox prioritizes matched applications, known exploitation and active usage without changing published severity.
+
+Map a product to an exact inventory name (case insensitive) and optional literal version. **Reassess inventory** reads the latest observations without running commands. No CPE expansion, version range evaluation or vendor backport inference is performed. Inspect per-asset evidence before concluding applicability. Nothing in an advisory authorizes an action or goes into a command.
 
 ## Findings
 
