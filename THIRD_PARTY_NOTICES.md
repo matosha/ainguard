@@ -8,7 +8,7 @@ The [Code of Conduct](CODE_OF_CONDUCT.md#attribution) is adapted from the [Contr
 
 ## Rust dependency inventory
 
-The table lists 315 external package versions in [Cargo.lock](Cargo.lock), including transitive, development, build and platform-specific dependencies. Each link points to the corresponding package version on crates.io. The licence expressions are reproduced as declared by upstream projects, including legacy notation. Not every package is included in every build.
+The table lists 318 external package versions in [Cargo.lock](Cargo.lock), including transitive, development, build and platform-specific dependencies. Each link points to the corresponding package version on crates.io. The licence expressions are reproduced as declared by upstream projects, including legacy notation. Not every package is included in every build.
 
 This inventory is not a substitute for the licence texts, copyright notices or other materials required when redistributing binaries or vendored source. Before distributing a build, check the packages and native components actually shipped, including bundled code in packages such as `aws-lc-sys` and `ring`. Include the applicable upstream licence texts and notices with the distribution. Review and refresh this inventory when changing the lockfile using `cargo metadata --locked --format-version 1`.
 
@@ -65,6 +65,7 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [crypto-common](https://crates.io/crates/crypto-common/0.2.2) | 0.2.2 | `MIT OR Apache-2.0` |
 | [ctutils](https://crates.io/crates/ctutils/0.4.9) | 0.4.9 | `Apache-2.0 OR MIT` |
 | [data-encoding](https://crates.io/crates/data-encoding/2.11.1) | 2.11.1 | `MIT` |
+| [debversion](https://crates.io/crates/debversion/0.5.6) | 0.5.6 | `Apache-2.0` |
 | [der-parser](https://crates.io/crates/der-parser/10.0.0) | 10.0.0 | `MIT OR Apache-2.0` |
 | [deranged](https://crates.io/crates/deranged/0.5.9) | 0.5.9 | `MIT OR Apache-2.0` |
 | [difflib](https://crates.io/crates/difflib/0.4.0) | 0.4.0 | `MIT` |
@@ -131,6 +132,8 @@ This inventory is not a substitute for the licence texts, copyright notices or o
 | [jni-sys-macros](https://crates.io/crates/jni-sys-macros/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |
 | [jobserver](https://crates.io/crates/jobserver/0.1.36) | 0.1.36 | `MIT OR Apache-2.0` |
 | [js-sys](https://crates.io/crates/js-sys/0.3.108) | 0.3.108 | `MIT OR Apache-2.0` |
+| [lazy-regex](https://crates.io/crates/lazy-regex/3.6.2) | 3.6.2 | `MIT` |
+| [lazy-regex-proc_macros](https://crates.io/crates/lazy-regex-proc_macros/3.6.2) | 3.6.2 | `MIT` |
 | [lazy_static](https://crates.io/crates/lazy_static/1.5.1) | 1.5.1 | `MIT OR Apache-2.0` |
 | [libc](https://crates.io/crates/libc/0.2.192) | 0.2.192 | `MIT OR Apache-2.0` |
 | [libredox](https://crates.io/crates/libredox/0.1.25) | 0.1.25 | `MIT` |
