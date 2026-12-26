@@ -197,12 +197,13 @@ async fn fire_procedure(
              SELECT 1 FROM instructions i JOIN asks q ON q.id = i.ask_id
              WHERE i.agent_id = a.id AND q.update_check
                AND i.status IN ('pending','approved','dispatched','awaiting_approval')
-           )) ORDER BY a.hostname",
+           )) ORDER BY a.hostname LIMIT 101",
     )
     .bind(&p.agent_ids)
     .bind(scheduled && p.update_check)
     .fetch_all(&state.pool)
     .await?;
+    super::check_scope(targets.len())?;
     if targets.is_empty() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,

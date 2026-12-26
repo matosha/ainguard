@@ -99,9 +99,9 @@ function versionEditor(a,version) {
   box.append(rows,intelButton('Add release rule',()=>{if(entries.size<16)add();else toast('Maximum 16 release rules.','bad');}));
   return {box,values:()=>[...entries.values()].map(fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()])))};
 }
-async function viewAdvisory(id, mapping) {
+async function viewAdvisory(id, mapping,offset=0,search='',filter='') {
   const seq=++intelDetail;
-  const data=await api('/api/advisories/'+encodeURIComponent(id),mapping?{method:'PUT',body:JSON.stringify(mapping)}:{});
+  const data=await api('/api/advisories/'+encodeURIComponent(id)+'?'+new URLSearchParams({offset,search,filter}),mapping?{method:'PUT',body:JSON.stringify(mapping)}:{});
   if(seq!==intelDetail)return;
   const {advisory:a,revisions,assets}=data;
   const box=$('#intel-detail');box.classList.remove('hidden');
@@ -131,9 +131,15 @@ async function viewAdvisory(id, mapping) {
     location.hash='mitigations';
   }));
   box.append(history,el('h3','','Applicability & exposure'),el('p','hint','Local mapping overrides the feed. Review prerequisites, backports and actual use. Other versions and missing evidence are not proof of safety.'),tools,editor.box);
-  for(const asset of assets) {
+  const scope=el('form','tools'),query=el('input'),matched=el('select');query.placeholder='Hostname prefix, IP or UUID';query.value=search;query.setAttribute('aria-label','Filter assessed assets');
+  matched.add(new Option('All active hosts',''));matched.add(new Option('Product matches only','matched'));matched.value=filter;
+  scope.append(query,matched,el('button','btn small','Find hosts'));scope.onsubmit=e=>{e.preventDefault();viewAdvisory(id,null,0,query.value,matched.value).catch(err=>toast(err.message,'bad'));};
+  if(a.product)scope.append(link('Explore package →',fleetLink({package:a.product}),'btn small'));
+  box.append(scope,pageButtons(offset,50,assets.length,n=>viewAdvisory(id,null,n,search,filter)));
+  if(!assets.length)box.append(el('p','hint','No matching assessments on this page.'));
+  for(const asset of assets.slice(0,50)) {
     const row=el('div','line');
-    row.append(el('strong','',asset.hostname),el('span','',asset.assessment),el('span','hint',[asset.name,asset.version,asset.source,asset.distribution?.id,asset.distribution?.release,asset.usage,asset.rule&&`Fixed from ${asset.rule.fixed}`,asset.observed&&fmtWhen(asset.observed)].filter(Boolean).join(' · ')),intelButton('Evidence',()=>{const host=agentById(asset.id);if(host)openAgentDetail(host);}));
+    row.append(el('strong','',asset.hostname),el('span','',asset.assessment),el('span','hint',[asset.name,asset.version,asset.source,asset.distribution?.id,asset.distribution?.release,asset.usage,asset.rule&&`Fixed from ${asset.rule.fixed}`,asset.observed&&fmtWhen(asset.observed)].filter(Boolean).join(' · ')),intelButton('Evidence',()=>openAgentDetail(asset)));
     box.append(row);
   }
   box.scrollIntoView({block:'start'});

@@ -19,30 +19,20 @@ function showRecipe() {
   scope.replaceChildren();canary.replaceChildren();
   $('#recipe-info').replaceChildren(r?recipeView(r):el('p','hint','No reviewed recipes. Add a mitigation_catalog entry to node.toml and restart the node.'));
   if(!r)return;
-  const available=state.agents.filter(a=>eligibleAgent(a)&&a.os===r.platform);
-  scope.append(el('strong','',available.length?'Confirm affected assets':'No eligible agents for this platform.'));
-  for(const a of available) {
-    const label=el('label','check');const input=el('input');input.type='checkbox';input.value=a.id;
-    const name=a.hostname+' · '+a.id.slice(0,8);
-    input.onchange=()=>{
-      if(input.checked)canary.add(new Option(name,a.id));
-      else [...canary.options].find(o=>o.value===a.id)?.remove();
-    };
-    label.append(input,name);scope.append(label);
-  }
+  remoteTargets(scope,[],r.platform,canary);
 }
 $('#recipe').onchange=showRecipe;
 $('#mitigation-start').ontoggle=()=>{if($('#mitigation-start').open)showRecipe();};
 $('#mitigation-form').onsubmit=async e=>{
   e.preventDefault();
   const recipe=$('#recipe').value, r=controlCatalog[recipe];
-  const targets=[...$('#mitigation-targets').querySelectorAll('input:checked')].map(i=>i.value);
+  const targets=[...($('#mitigation-targets').chosen?.keys()||[])];
   const advisory=$('#mitigation-id').value.trim().toUpperCase(),canary=$('#mitigation-canary').value;
   if(!r||!targets.length||!canary)return toast('Select a recipe, targets and a canary.','bad');
   if(!await confirmDialog('Start canary checks?',`${advisory} · ${recipe} v${r.version}\nCanary: ${agentById(canary)?.hostname}\n${targets.length} selected. No automatic changes.`,{okLabel:'Start checks'}))return;
   try {
     await api('/api/mitigations',{method:'POST',body:JSON.stringify({advisory,recipe,version:r.version,targets,canary})});
-    $('#mitigation-start').open=false;
+    planOffset=0;$('#mitigation-start').open=false;
     toast('Plan created. Read-only checks start on the next scheduler pass.','ok');
     await loadMitigations();
   }catch(err){toast(err.message,'bad');}
@@ -73,7 +63,7 @@ function renderPlan(p) {
     const line=el('div','control-target');
     const ok=['mitigated','permanent fix verified'].includes(t.posture);
     const badge=el('span','chip-status '+(ok?'st-completed':['drift','failed','review due'].includes(t.posture)?'st-failed':'st-pending'),t.posture);
-    line.append(el('strong','',t.hostname+(t.canary?' · canary':'')),badge,el('small','',`Last check: ${proofTime(t.last_check)} · ${t.latest_action||'No actions'} ${t.busy?'pending':''}`));
+    line.append(intelButton(t.hostname+(t.canary?' · canary':''),()=>openAgentDetail({id:t.agent_id,hostname:t.hostname})),badge,el('small','',`Last check: ${proofTime(t.last_check)} · ${t.latest_action||'No actions'} ${t.busy?'pending':''}`));
     if(p.phase!=='paused' && !t.busy && (t.canary || p.phase==='rollout')) {
       const actions=el('div','tools');
       for(const [key,label,show] of [['verify','Verify now',true],['preflight','Preflight',r.preflight.length],['apply','Request change',r.apply],['rollback','Request rollback',r.rollback],['permanent','Verify permanent fix',r.patch_checks.length]]) {
@@ -85,9 +75,21 @@ function renderPlan(p) {
   }
   return card;
 }
+let planOffset=0,planQuery='';
+function planRoute(){
+  const params=new URLSearchParams(location.hash.split('?')[1]||'');
+  for(const key of ['agent','posture','search'])$('#plan-'+key).value=params.get(key)||'';
+  planQuery=planParams().toString();planOffset=0;$('#proof').classList.add('hidden');
+}
+function planParams(){
+  const params=new URLSearchParams();
+  for(const key of ['agent','posture','search']){const value=$('#plan-'+key).value.trim();if(value)params.set(key,value);}
+  return params;
+}
+$('#plan-filter').onsubmit=e=>{e.preventDefault();const hash='#mitigations?'+planParams();if(hash===location.hash){planRoute();refreshAll();}else location.hash=hash;};
 async function loadMitigations() {
   const seq=++controlSeq;
-  const {catalog,plans}=await api('/api/mitigations');
+  const {catalog,plans}=await api('/api/mitigations?offset='+planOffset+'&'+planQuery);
   if(seq!==controlSeq)return;
   if(!$('#recipe').options.length||JSON.stringify(catalog)!==JSON.stringify(controlCatalog)){
     controlCatalog=catalog;
@@ -95,13 +97,14 @@ async function loadMitigations() {
     showRecipe();
   }
   const box=$('#plans');
-  const snapshot=JSON.stringify(plans);
+  const snapshot=JSON.stringify([plans,planOffset,planQuery]);
   if(box.snapshot===snapshot)return;
   box.snapshot=snapshot;
   const opened=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.plan));
-  box.replaceChildren(...plans.map(renderPlan));
+  box.replaceChildren(...plans.slice(0,10).map(renderPlan));
+  box.append(pageButtons(planOffset,10,plans.length,n=>{planOffset=n;return loadMitigations();}));
   for(const d of box.querySelectorAll('details'))d.open=opened.has(d.dataset.plan);
-  if(!plans.length)box.append(el('article','empty','No active plans. Choose an advisory in Threat intelligence to start a review.'));
+  if(!plans.length)box.append(el('article','empty',planQuery?'No campaigns match these filters.':'No active plans. Choose an advisory in Threat intelligence to start a review.'));
 }
 async function showProof(id) {
   const data=await api('/api/mitigations/'+id);

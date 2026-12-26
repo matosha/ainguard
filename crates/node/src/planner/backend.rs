@@ -39,12 +39,12 @@ impl LlmClient {
     }
 
     /// Probe the selected transport without changing the planner's backoff.
-    pub async fn test(&self) -> anyhow::Result<String> {
+    pub async fn test(&self) -> anyhow::Result<(String, Option<u64>)> {
         let system = "Reply only with the JSON object {\"ok\":true}.";
         let user = "Return the connection test JSON.";
         match self {
-            Self::Llama(c) => Ok(c.invoke(system, user).await?),
-            Self::Claude(c) => c.invoke(system, user).await,
+            Self::Llama(c) => Ok(c.probe(system, user).await?),
+            Self::Claude(c) => c.invoke(system, user).await.map(|raw| (raw, None)),
         }
     }
 

@@ -71,15 +71,16 @@ function renderMonitoring() {
     line('Mean duration',ai.calls ? Math.round(ai.latency_ms/ai.calls) + ' ms' : 'No requests yet'),
     line('Input tokens',tokens(ai.input_tokens)),line('Output tokens',tokens(ai.output_tokens)),
     line('Usage reports',ai.usage_reports+' / '+ai.calls));
-  const names = new Map(state.agents.map(a => [a.id,a.hostname]));
+
   const rows = agents.map(a => {
     const row = el('div','traffic-channel');
-    row.append(el('span','',(names.get(a.id) || 'Agent') + ' · Uptime ' + duration(a.agent_uptime_secs) + (a.last_seen_at ? ' at '+stamp(a.last_seen_at) : '')));
+    row.append(el('span','',(a.hostname || 'Agent') + ' · Uptime ' + duration(a.agent_uptime_secs) + (a.last_seen_at ? ' at '+stamp(a.last_seen_at) : '')));
     const pair = el('div','traffic-pair');
     if (a.traffic) pair.append(...trafficPair(a.traffic));
     else pair.textContent = 'Waiting for authenticated traffic';
     row.append(pair);
     return row;
   });
+  if(rows.length===100)rows.push(el('p','hint','First 100 active agents. Search Fleet for individual profiles.'));
   $('#agent-usage').replaceChildren(...(rows.length ? rows : [el('p','','No active agents.')]));
 }

@@ -12,7 +12,7 @@
 <header class="topbar">
   <h1 id="page-title">Overview</h1><span id="fresh" role="status">Connecting…</span>
   <span id="mode-summary" class="hint"></span>
-  <button class="btn ghost" id="jump">Jump to…  Ctrl K</button>
+  <button class="btn ghost" id="jump">Search · Ctrl K</button>
   <div class="topbar-right">
     <button class="btn primary" id="ask-open-btn" type="button" title="Run a manual task">
       New task
@@ -42,7 +42,7 @@
 <a href="#health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h1m-1 10h1"/></svg>Node health</a>
 <a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h11m4 0h1M10 5h4v4h-4zM15 15h4v4h-4z"/></svg>Settings</a>
 </nav>
-<dialog id="palette"><input type="search" id="jump-search" aria-label="Search pages" placeholder="Jump to a page…"><div id="destinations"></div></dialog>
+<dialog id="palette"><input type="search" id="jump-search" aria-label="Global search" placeholder="Host, IP, UUID, package, CVE or page…"><div id="destinations"></div></dialog>
 <main>
   <div id="refresh-error" role="alert" class="hidden"></div>
   <section class="workspace" id="overview-view">
@@ -53,7 +53,7 @@
       <div id="traffic-overview" class="traffic-pair"></div>
       <small>Measured since node start · 5-second averages · Includes local console polling</small>
     </article>
-    <div class="split"><article><h2>Fleet connectivity</h2><div id="tiles"></div><div id="legend"></div><div id="sessions"></div></article><article><h2>Needs attention</h2><div id="attention"></div></article></div>
+    <div class="split"><article><h2>Fleet coverage <a href="#inventory">Explore →</a></h2><div id="fleet-overview"></div><div id="legend"></div><div id="sessions"></div></article><article><h2>Needs attention</h2><div id="attention"></div></article></div>
     <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
   </section>
   <section class="workspace hidden" id="advisories-view">
@@ -71,6 +71,7 @@
         <div class="tools"><label>Canary <select id="mitigation-canary" required></select></label><button class="btn primary">Start read-only checks</button></div>
       </form></details>
     </article>
+    <form class="tools" id="plan-filter"><input type="search" id="plan-search" placeholder="Advisory or recipe" aria-label="Search plans"><input id="plan-agent" placeholder="Asset UUID" aria-label="Filter by asset UUID"><select id="plan-posture" aria-label="Target posture"><option value="">All postures</option><option>drift</option><option>failed</option><option>unknown</option><option>unverified</option><option>stale</option><option>review due</option><option>pending</option><option>mitigated</option><option>permanent fix verified</option><option>paused</option><option>waiting for canary</option></select><button class="btn">Find campaigns</button><small>Matching campaigns show all targets for context.</small></form>
     <div id="plans"></div><article id="proof" class="hidden"></article>
   </section>
   <section class="workspace hidden" id="usage-view">
@@ -119,6 +120,9 @@
         <div class="tools"><button id="ai-test" class="btn" type="button" disabled>Test active model</button>
         <small>One fixed JSON prompt. No fleet data or agent tasks. Provider usage may apply.</small></div>
         <p id="ai-test-result" role="status"></p>
+        <section id="model-capacity"><h3>AI review capacity</h3><div id="capacity-result" role="status">Test the saved model to measure throughput, or enter a rate below.</div>
+          <div class="tools"><label>Output tokens / s <input type="number" id="capacity-rate" min="0.01" max="1000000" step="any" placeholder="Test model"></label><label>Output tokens / asset / review <input type="number" id="capacity-cost" min="1" max="1000000" value="250"></label><label>Review every (min) <input type="number" id="capacity-period" min="1" max="43200" value="60"></label><label>Model time allocated (%) <input type="number" id="capacity-share" min="1" max="100" value="75"></label></div>
+          <p class="hint">Planning estimate, not an enrollment limit. Include all model calls per asset in the token budget. A single short test includes prompt and network latency; longer prompts, retries, rate limits and parallel workloads change capacity. Inventory and deterministic checks do not require inference.</p></section>
       </div>
       <form id="ai-form">
         <fieldset disabled id="ai-controls">
@@ -147,7 +151,7 @@
       <small>Changes apply to future AI requests across this node, including ongoing sessions. Endpoints and credentials are managed on the node. Saving does not test inference.</small>
     </article>
     <article><h2>Console preferences</h2><label class="check"><input type="checkbox" id="compact"> Compact layout</label><p>Preferences and saved selections are local to this browser.</p><button id="reset-groups" class="btn">Clear saved selections</button></article><article><h2>Execution policy</h2><p id="policy"></p><div id="defaults"></div><p>Policy changes are managed on the node. Review each proposed operation before approval.</p></article></section>
-  <section class="workspace hidden" id="findings-view"><article><h2>Operator findings</h2><p>Record maintenance issues and their supporting evidence. Verification is an operator assessment.</p><form class="tools" id="record"><input id="issue" placeholder="Finding title" aria-label="Finding title" required maxlength="200"><select id="severity" aria-label="Severity"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select><input id="evidence" required maxlength="1000" placeholder="Affected assets and evidence" aria-label="Evidence"><button class="btn primary">Record finding</button></form></article><div class="tools"><input id="find-search" placeholder="Filter findings" aria-label="Filter findings"><label><input type="checkbox" id="include-resolved"> Include resolved</label></div><div id="issues"></div><article><h2>Planner summaries</h2><p>Latest nonempty session summary per agent. These are not verified findings.</p><div id="summaries"></div></article></section>
+  <section class="workspace hidden" id="findings-view"><article><h2>Operator findings</h2><p>Record maintenance issues and their supporting evidence. Verification is an operator assessment.</p><form class="tools" id="record"><input id="issue" placeholder="Finding title" aria-label="Finding title" required maxlength="200"><select id="severity" aria-label="Severity"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select><input id="evidence" required maxlength="1000" placeholder="Affected assets and evidence" aria-label="Evidence"><button class="btn primary">Record finding</button></form></article><div class="tools"><input id="find-search" placeholder="Filter findings" aria-label="Filter findings"><label><input type="checkbox" id="include-resolved"> Include resolved</label></div><div id="issues"></div><article><h2>Planner summaries</h2><p>Latest nonempty session summaries, up to 50 agents. These are not verified findings.</p><div id="summaries"></div></article></section>
   <section class="workspace hidden" id="task-view"><a href="#asks">← Task runs</a><article id="run"></article></section>
   <div class="ask-modal-overlay hidden" id="ask-modal-overlay">
     <div class="ask-modal">
@@ -175,7 +179,7 @@
       </section>
 
       <section id="tab-approvals" class="tab-pane">
-        <div id="approvals-list" class="approvals"></div>
+        <p class="hint">Oldest 100 pending decisions shown first. Resolving a decision makes room for the next.</p><div id="approvals-list" class="approvals"></div>
       </section>
 
       <section id="tab-history" class="tab-pane">
@@ -183,7 +187,7 @@
           <label class="check"><input type="checkbox" id="history-failures"> Failures only (last 100)</label>
           <label class="filter">
             Agent
-            <select id="history-agent">
+            <input id="history-search" type="search" placeholder="Find hostname, IP or UUID" aria-label="Find agent for activity"><select id="history-agent">
               <option value="">All agents</option>
             </select>
           </label>
@@ -197,14 +201,21 @@
   <section class="content hidden" id="inventory-view">
     <div class="main-col">
       <div class="inventory-header">
-        <h2>Agent inventory</h2>
-        <div class="inventory-search">
-          <input id="inventory-search" class="inventory-search-input" type="search" aria-label="Search inventory" placeholder="Search hostname, OS or IP">
-          <select id="connection" aria-label="Connectivity"><option value="">All connections</option><option>Connected</option><option>Offline</option></select><select id="groups" aria-label="Saved selection"></select><button id="save-group" class="btn">Save selection</button><span class="inventory-count" id="inventory-count"></span>
+        <h2>Fleet explorer</h2>
+        <div class="tools fleet-filters"><input id="inventory-search" type="search" aria-label="Search inventory" placeholder="Hostname prefix, IP or UUID" maxlength="256"><input id="fleet-package" type="search" maxlength="256" aria-label="Installed package" placeholder="Exact package name">
+          <select id="connection" aria-label="Connectivity"><option value="">All connections</option><option>Connected</option><option>Offline</option></select>
+          <select id="fleet-os" aria-label="Platform"><option value="">All platforms</option><option>linux</option><option>windows</option><option>macos</option><option>other</option></select>
+          <select id="fleet-mode" aria-label="Mode"><option value="">All modes</option><option>monitor</option><option>passive</option><option>moderate</option><option>aggressive</option></select>
+          <select id="fleet-status" aria-label="Enrollment status"><option value="">All statuses</option><option>active</option><option>suspended</option><option>revoked</option><option>retired</option></select>
+          <select id="fleet-coverage" aria-label="Software evidence"><option value="">All inventory</option><option>complete</option><option>partial</option><option>stale</option><option>missing</option></select>
+          <button class="btn" id="fleet-reset">Clear filters</button><select id="fleet-views" aria-label="Saved views"></select><button class="btn" id="fleet-save">Save view</button><button class="btn ghost" id="fleet-forget">Forget view</button></div>
+        <div id="fleet-cards" class="metrics"></div><div class="tools"><strong>Group by</strong><select id="fleet-dimension" aria-label="Group by"><option value="platform">Platform</option><option value="mode">Mode</option><option value="status">Status</option><option value="coverage">Inventory</option></select><span id="fleet-time" class="hint"></span></div><div id="fleet-breakdown"></div>
+        <div class="inventory-search"><select id="groups" aria-label="Saved selection"></select><button id="save-group" class="btn">Save selection</button><span class="inventory-count" id="inventory-count"></span>
           <button class="btn" id="inventory-clear">Clear selection</button>
           <button class="btn primary" id="inventory-task">New task</button>
         </div>
-        <div id="inventory-list" class="inventory-list"></div>
+        <div id="fleet-notice" role="status" class="hint"></div><div id="inventory-list" class="inventory-list"></div>
+        <div class="tools"><button class="btn" id="fleet-prev">← Previous</button><span id="fleet-position"></span><button class="btn" id="fleet-next">Next →</button><span class="hint">Selection persists across pages · max 100 explicit targets</span></div>
         <h2>Process checks</h2>
         <div class="probe-toolbar">
           <button class="btn primary" id="probe-btn">Check processes</button>
@@ -306,6 +317,7 @@
 <script src="/mitigations.js"></script>
 <script src="/provider.js"></script>
 <script src="/monitoring.js"></script>
+<script src="/fleet.js"></script>
 <script src="/console.js"></script>
 </body>
 </html>

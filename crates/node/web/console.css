@@ -90,10 +90,31 @@ main { width:100%; max-width:1500px; }
 .metric:first-child strong { color:var(--ok); }
 .metric:last-child strong { color:var(--warn); }
 .split { grid-template-columns:1.2fr 1fr; }
-#tiles { display:flex; gap:6px; flex-wrap:wrap; max-height:180px; overflow:auto; margin-bottom:12px; }
-#tiles button { cursor:pointer; width:29px; height:29px; border-radius:6px; border:1px solid #344660; background:#202f43; color:#aec2da; }
-#tiles .online { color:var(--ok); background:#12362f; border-color:#235449; }
-#tiles button:hover { border-color:currentColor; }
+#fleet-overview,#fleet-breakdown { overflow:auto; margin:12px 0; border-radius:9px; border:1px solid var(--border); }
+.fleet-table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fleet-table th,.fleet-table td { text-align:right; padding:10px 12px; border-bottom:1px solid var(--border); }
+.fleet-table th { background:var(--bg); color:var(--text-dim); text-transform:capitalize; font-weight:500; }
+.fleet-table :is(th,td):first-child { text-align:left;position:sticky;left:0;background:var(--bg-raise); }
+.fleet-table button { font:inherit; background:none; border:0; color:var(--text); cursor:pointer; padding:3px; }
+.fleet-table button:hover { text-decoration:underline; }
+.fleet-table .fleet-ok,#capacity-result strong {color:var(--ok)} .fleet-table .fleet-warn {color:var(--warn)}
+.fleet-table progress { width:68px; height:7px; accent-color:var(--ok); }
+#fleet-cards {grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); margin:16px 0; gap:10px;}
+#fleet-cards button {cursor:pointer;text-align:left; padding:14px;}
+#fleet-cards button:disabled {opacity:1;cursor:default;}
+#fleet-cards strong {font-size:clamp(20px,2vw,28px);}
+#inventory-view .main-col {min-width:0;width:100%;}
+.fleet-filters,.inventory-search {flex-wrap:wrap;gap:8px;}
+#fleet-notice,#inventory-list,#model-capacity,#capacity-result {margin:12px 0;}
+#model-capacity {border:1px solid var(--border);background:var(--bg);padding:16px;border-radius:10px;}
+#model-capacity .tools label {display:grid;gap:6px;font-size:12px;flex:1 1 155px;}
+#model-capacity .tools input {width:100%;min-width:0;}
+.remote-picker input[type=search],#mitigation-targets input[type=search],#history-search {background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px;max-width:100%;}
+.target-list:empty {display:none;}
+#fleet-overview .fleet-table :is(td,th){padding:8px 6px;}
+#fleet-overview progress{display:none;}
+#destinations {max-height:55vh;overflow:auto;}
+#inventory-view .inventory-list {max-height:55vh;}
 .line,.event { border-top:1px solid var(--border-soft); padding:12px 5px; color:var(--text-dim); gap:14px; font-size:13px; }
 .line { display:flex; align-items:center; justify-content:space-between; }
 .line strong { color:var(--text); font-weight:500; text-align:right; }

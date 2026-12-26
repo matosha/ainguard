@@ -21,6 +21,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 mod console;
+mod fleet;
 /// Procedures: CRUD + one-shot runs for user-defined recurring work, plus the
 /// cron scheduler pass. Child module so it can reuse the private fan-out and
 /// target-resolution helpers in this file.
@@ -39,6 +40,10 @@ const MAX_RESPONSE_OUTPUT: usize = 8192;
 pub fn web_router(state: AppState) -> Router {
     let api = Router::new()
         .route("/agents", get(agents))
+        .route("/fleet", get(fleet::hosts))
+        .route("/fleet/groups", get(fleet::groups))
+        .route("/fleet/resolve", post(fleet::resolve))
+        .route("/fleet/summaries", get(fleet::summaries))
         .route("/agents/{id}", get(agent_detail).delete(agent_delete))
         .route("/agents/{id}/impact", get(agent_impact))
         .route("/status", get(status))
@@ -76,6 +81,7 @@ pub fn web_router(state: AppState) -> Router {
         .route("/findings", get(console::list).post(console::create))
         .route("/findings/{id}", post(console::advance))
         .route("/approvals", get(approvals))
+        .route("/approvals/count", get(approval_count))
         .route("/approvals/{id}/approve", post(approval_approve))
         .route("/approvals/{id}/reject", post(approval_reject))
         .route("/history", get(history))
@@ -267,10 +273,17 @@ async fn agents(State(state): State<AppState>) -> Result<axum::Json<Vec<AgentVie
              ORDER BY started_at DESC
              LIMIT 1
          ) lf ON true
-         ORDER BY a.hostname",
+         ORDER BY a.hostname LIMIT 101",
     )
     .fetch_all(&state.pool)
     .await?;
+    if rows.len() > 100 {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "fleet_too_large",
+            "Use the paged /api/fleet endpoint for more than 100 agents.",
+        ));
+    }
 
     let window = chrono::Duration::seconds(2 * state.config.poll_interval_secs as i64);
     let now = Utc::now();
@@ -556,6 +569,17 @@ async fn ask(
     .await
 }
 
+fn check_scope(size: usize) -> Result<(), ApiError> {
+    if size > 100 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "scope_limit",
+            "Choose at most 100 explicit targets. No partial batch was submitted.",
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve an explicit ask/probe target selector: "all" → every eligible
 /// agent; a list → each id/hostname, resolved via the same lookup the CLI
 /// uses. Returns `(kind, targets)` where kind is "all" or "selected".
@@ -563,23 +587,26 @@ async fn resolve_targets(
     state: &AppState,
     targets: Option<AskTargets>,
 ) -> Result<(String, Vec<(Uuid, String)>), ApiError> {
-    const ALL_ACTIVE: &str = "SELECT id, hostname FROM agents WHERE status = 'active' AND mode <> 'monitor' ORDER BY hostname";
+    const ALL_ACTIVE: &str =
+        "SELECT id, hostname FROM agents WHERE status = 'active' AND mode <> 'monitor' LIMIT 101";
     match targets {
         None => Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "missing_targets",
             "Select targets explicitly",
         )),
-        Some(AskTargets::All(s)) if s == "all" => Ok((
-            "all".into(),
-            sqlx::query_as(ALL_ACTIVE).fetch_all(&state.pool).await?,
-        )),
+        Some(AskTargets::All(s)) if s == "all" => {
+            let rows = sqlx::query_as(ALL_ACTIVE).fetch_all(&state.pool).await?;
+            check_scope(rows.len())?;
+            Ok(("all".into(), rows))
+        }
         Some(AskTargets::All(s)) => Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "bad_targets",
             format!("targets must be \"all\" or a list of agent ids/hostnames, got {s:?}"),
         )),
         Some(AskTargets::Selected(ids)) => {
+            check_scope(ids.len())?;
             if ids.is_empty() {
                 return Err(ApiError::new(
                     StatusCode::BAD_REQUEST,
@@ -997,7 +1024,7 @@ pub async fn run_scheduled_probe(state: &AppState) {
         return;
     }
     let targets: Vec<(Uuid, String)> = match sqlx::query_as(
-        "SELECT id, hostname FROM agents WHERE status = 'active' AND mode <> 'monitor' ORDER BY hostname",
+        "SELECT id, hostname FROM agents WHERE status = 'active' AND mode <> 'monitor' LIMIT 101",
     )
     .fetch_all(&state.pool)
     .await
@@ -1010,6 +1037,10 @@ pub async fn run_scheduled_probe(state: &AppState) {
     };
     if targets.is_empty() {
         tracing::info!("scheduled probe skipped: no active agents");
+        return;
+    }
+    if check_scope(targets.len()).is_err() {
+        tracing::warn!("scheduled probe skipped: exceeds 100 targets");
         return;
     }
     tracing::info!(count = targets.len(), "scheduled probe firing");
@@ -1620,6 +1651,13 @@ struct ApprovalView {
     requested_at: DateTime<Utc>,
 }
 
+async fn approval_count(State(state): State<AppState>) -> Result<axum::Json<i64>, ApiError> {
+    Ok(axum::Json(
+        sqlx::query_scalar("SELECT count(*) FROM instructions WHERE status='awaiting_approval'")
+            .fetch_one(&state.pool)
+            .await?,
+    ))
+}
 async fn approvals(
     State(state): State<AppState>,
 ) -> Result<axum::Json<Vec<ApprovalView>>, ApiError> {
@@ -1629,7 +1667,7 @@ async fn approvals(
          FROM instructions i
          JOIN agents a ON a.id = i.agent_id
          WHERE i.status = 'awaiting_approval'
-         ORDER BY i.created_at",
+         ORDER BY i.created_at,i.id LIMIT 100",
     )
     .fetch_all(&state.pool)
     .await?;

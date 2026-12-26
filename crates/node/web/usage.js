@@ -35,7 +35,7 @@ async function loadUsage() {
     }
     if (r.usage==='dormant candidate') row.append(el('p','','Review application dependencies, occasional jobs and business ownership before considering removal.'));
     const inspect = el('button','btn small','Asset details');
-    inspect.onclick = ()=>{const a=agentById(r.agent_id);if(a) openAgentDetail(a);};
-    row.append(inspect);box.append(row);
+    inspect.onclick = ()=>openAgentDetail({id:r.agent_id,hostname:r.hostname});
+    row.append(inspect,link('Explore package →',fleetLink({package:r.name}),'btn small'));box.append(row);
   }
 }
