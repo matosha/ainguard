@@ -80,6 +80,11 @@ async function viewAdvisory(id, mapping) {
   const name=el('input');name.placeholder='Exact inventory name';name.value=a.product||'';name.setAttribute('aria-label',name.placeholder);
   const version=el('input');version.placeholder='Exact version (optional)';version.value=a.version||'';version.setAttribute('aria-label',version.placeholder);
   tools.append(name,version,intelButton('Save mapping',async()=>{await viewAdvisory(id,{product:name.value,version:version.value});intelReload();}),intelButton('Reassess inventory',()=>viewAdvisory(id)));
+  box.append(intelButton('Review mitigation plan',()=>{
+    $('#mitigation-id').value=id;
+    $('#mitigation-start').open=true;
+    location.hash='mitigations';
+  }));
   box.append(history,el('h3','','Applicability & exposure'),el('p','hint','Local mapping overrides the feed. Review prerequisites, backports and actual use. Other versions and missing evidence are not proof of safety.'),tools);
   for(const asset of assets) {
     const row=el('div','line');

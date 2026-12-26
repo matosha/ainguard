@@ -114,6 +114,18 @@ main { width:100%; max-width:1500px; }
 .profile-body { overflow:auto; min-height:0; scrollbar-gutter:stable; padding-right:8px; }
 .profile-navigation { gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
 .usage-row { border-bottom:1px solid var(--border); padding:8px 0; overflow-wrap:anywhere; }
+#plans,#mitigation-form,.recipe-preview { display:grid; gap:12px; min-width:0; }
+#mitigations-view summary { cursor:pointer; padding:10px 0; color:var(--accent); }
+#mitigation-targets { display:grid; gap:6px; max-height:220px; overflow:auto; }
+.recipe-preview { padding:14px; background:var(--bg); border:1px solid var(--border); border-radius:8px; }
+.recipe-preview p { margin:0; }
+.recipe-preview code { white-space:pre-wrap; overflow-wrap:anywhere; }
+.control-target { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:14px 0; border-top:1px solid var(--border); }
+.control-target small { margin-left:auto; }
+.control-target .tools { flex-basis:100%; flex-wrap:wrap; }
+#plans .control-warning { color:var(--warn); }
+#proof h3 { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:14px; }
+#proof pre { max-height:240px; overflow:auto; white-space:pre-wrap; }
 #intel-list button { width:100%; padding:14px 0; border:0; border-bottom:1px solid var(--border); color:var(--text); cursor:pointer; background:transparent; text-align:left; }
 #intel-list button:hover { background:var(--bg-raise-2); }
 #intel-list small { display:block; margin-top:5px; }

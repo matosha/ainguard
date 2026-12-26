@@ -1,6 +1,6 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0018_advisories.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0019_mitigations.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 
@@ -74,6 +74,36 @@ Supported inputs: RSS items, Atom entries, CISA KEV JSON, NVD 2.0 vulnerability 
 Use a CVE or stable `ADV-` ID. Entries without CVEs get a source-scoped ID based on GUID, link or title. Imports keep the first item per ID per document. New revisions replace only that source's record; the console shows the latest 50 revisions. A missing patch field is **unknown**. CVSS uses the maximum current source score; EPSS uses the latest supplied score. The inbox prioritizes matched applications, known exploitation and active usage without changing published severity.
 
 Map a product to an exact inventory name (case insensitive) and optional literal version. **Reassess inventory** reads the latest observations without running commands. No CPE expansion, version range evaluation or vendor backport inference is performed. Inspect per-asset evidence before concluding applicability. Nothing in an advisory authorizes an action or goes into a command.
+
+## Mitigation assurance
+
+Start in **Threat intelligence → Review mitigation plan**. The catalog is empty by default. A node administrator must review vendor guidance, determine applicability and supply the recipe in `node.toml`. Source references are operator-provided, not authenticated by AInguard. Use a new version for every edit. Only Linux agents reporting a boot ID support assurance today. Windows inventory and advisory assessments still work.
+
+This **fictional** verification-only example assumes a separately installed local health monitor. Do not deploy it as a PHP fix. The monitor must obtain a fresh response from the affected application pool under normal request handling, reject stale samples and publish only bounded, non-secret status. Do not expose `phpinfo()` or rely on CLI `php -i`. Check every affected FPM pool or Apache runtime, including overrides and restarted workers. A file hash or service PID alone cannot prove effective settings.
+
+```toml
+[mitigation_catalog.example_fpm]
+version = "1"
+platform = "linux"
+guidance = "Example only: replace with vendor bulletin and revision"
+impact = "Manual configuration change and graceful worker reload; check application compatibility"
+rollback_notes = "Restore the reviewed backup, reload workers and recheck health under change control"
+interval_minutes = 15
+review_days = 7
+checks = [
+  { label = "Serving pool effective setting", command = "cat /run/example-monitor/pool-status", expected = "effective" },
+  { label = "Application health", command = "cat /run/example-monitor/request-status", expected = "healthy" }
+]
+patch_checks = [
+  { label = "Vendor-fixed build serving requests", command = "cat /run/example-monitor/build-status", expected = "fixed" },
+  { label = "Application health", command = "cat /run/example-monitor/request-status", expected = "healthy" }
+]
+```
+
+- Select 1–50 affected assets and one canary. Creating the plan starts recurring **read-only** checks on that canary. Promote only after a fresh pass. Promotion schedules checks, not changes. Busy agents wait. A check must be allowed as read-only or package query by policy. Each set has at most 12 commands.
+- Optional automation requires `preflight` checks (same structure), paired single-command `apply` and `rollback` entries, and policies permitting those specific install/restart actions at both ends. Never relax policy for arbitrary shell text. For other changes use your normal change process, then **Verify now**. An operator requests each change and approves it separately in **Approvals**. An apply needs a passing preflight on that boot within 30 minutes and a verified temporary control on the canary for wider deployment. The existing dispatch limits still apply. Rollback is offered for recorded successful applications; recover partial failures manually. Recheck after either change. No automatic rollback or workaround removal.
+- Verification requires every step to complete on the same boot, exit zero, emit no stderr and match expected stdout after trimming surrounding ASCII spaces, tabs and line breaks. Truncation, dry runs, missing results, timeouts and policy failures never pass. An offline agent, reboot or evidence older than two check intervals cannot count as protected. A later failed check after a pass shows **drift**. Open **Evidence & timeline** to compare expectations with observations and export a snapshot (latest 500 steps, output previews). Reopen for fresh results. Optional **Explain** sends bounded evidence to the configured model and cannot change the verdict.
+- The scheduler checks once a minute. Pause cancels queued steps, not commands already sent. Resume returns to canary scope. Expiry or a changed recipe requires review; create a replacement plan. **Verify permanent fix** switches scheduled checks to the independent patch set. Verify the serving build, review workaround removal separately, and rerun checks after removal. **Verify now** switches back to temporary checks.
 
 ## Findings
 

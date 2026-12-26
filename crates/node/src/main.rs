@@ -9,6 +9,7 @@ mod db;
 mod dispatch;
 mod health;
 mod intelligence;
+mod mitigation;
 mod monitoring;
 mod planner;
 mod prompts;
@@ -247,7 +248,9 @@ async fn main() -> Result<()> {
             if state.config.probe.interval_secs > 0 {
                 session::spawn_probe_scheduler(state.clone());
             }
+            mitigation::reconcile(&state).await?;
             intelligence::spawn(state.clone());
+            mitigation::spawn(state.clone());
             session::spawn_scheduler(state.clone());
             session::spawn_expiry_sweeper(state.clone());
             session::spawn_procedure_scheduler(state.clone());

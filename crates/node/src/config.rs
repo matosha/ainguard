@@ -25,6 +25,7 @@ pub struct NodeConfig {
     /// Continuous quiet observation window before suggesting a removal review.
     pub usage_dormancy_days: u32,
     pub intelligence_sources: std::collections::BTreeMap<String, String>,
+    pub mitigation_catalog: std::collections::BTreeMap<String, crate::mitigation::Recipe>,
     /// Poll cadence while a session is mid-planning (burst loop).
     pub planning_poll_secs: u64,
     /// Re-assess cadence: a new session is started this many seconds after
@@ -255,6 +256,7 @@ impl Default for NodeConfig {
             poll_interval_secs: 300,
             usage_dormancy_days: 30,
             intelligence_sources: Default::default(),
+            mitigation_catalog: Default::default(),
             planning_poll_secs: 5,
             session_interval_secs: 0,
             policy_path: None,
@@ -320,6 +322,12 @@ impl NodeConfig {
     }
 
     pub fn validate_service(&self) -> anyhow::Result<()> {
+        for (name, r) in &self.mitigation_catalog {
+            anyhow::ensure!(
+                !name.is_empty() && name.len() <= 100 && r.valid(),
+                "Invalid mitigation recipe: {name}"
+            );
+        }
         for (name, url) in &self.intelligence_sources {
             let endpoint = reqwest::Url::parse(url)
                 .map_err(|_| anyhow::anyhow!("Invalid advisory source URL"))?;
