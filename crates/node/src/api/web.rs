@@ -49,6 +49,10 @@ pub fn web_router(state: AppState) -> Router {
         .route("/overview", get(console::overview))
         .route("/usage", get(usage::list))
         .route(
+            "/feeds",
+            get(crate::intelligence::feeds::list).put(crate::intelligence::feeds::set),
+        )
+        .route(
             "/mitigations",
             get(crate::mitigation::list).post(crate::mitigation::create),
         )

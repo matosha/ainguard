@@ -14,21 +14,24 @@ $('#intel-query').onsubmit=e=>{e.preventDefault();intelReload();};
 $('#intel-filter').onchange=()=>intelReload();
 $('#intel-prev').onclick=()=>intelReload(intelOffset-50);
 $('#intel-next').onclick=()=>intelReload(intelOffset+50);
-async function importIntel(source,document) {
-  const r=await api('/api/advisories',{method:'POST',body:JSON.stringify({source,document})});
+async function importIntel(source,document,archive=false) {
+  const r=await api('/api/advisories',{method:'POST',body:JSON.stringify({source,document,archive})});
   toast(`${r.records} records processed. No tasks dispatched.`,'ok');
   intelReload();
 }
-$('#intel-enisa').onclick=async e=>{
-  const button=e.currentTarget;
-  button.disabled=true;
-  try {await importIntel('https://euvdservices.enisa.europa.eu/api/exploitedvulnerabilities');}
-  catch(err){toast(err.message,'bad');}
-  finally {button.disabled=false;}
+$('#feed-file').onchange=async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  e.target.value='';
+  if(file.size>1048576)return toast('Split this file into documents of at most 1 MiB.','bad');
+  try {
+    $('#intel-import textarea').value=await file.text();
+    $('#feed-archive').checked=true;
+  }catch(err){toast(err.message,'bad');}
 };
 $('#intel-import').onsubmit=async e=>{
   e.preventDefault();const f=e.currentTarget;
-  try {await importIntel(f.querySelector('input').value,f.querySelector('textarea').value);f.reset();}
+  try {await importIntel(f.querySelector('input').value,f.querySelector('textarea').value,$('#feed-archive').checked);f.reset();}
   catch(err){toast(err.message,'bad');}
 };
 function intelTags(r) {
@@ -38,17 +41,30 @@ function intelTags(r) {
 async function loadIntelligence() {
   const n=++intelRun;
   const params=new URLSearchParams({search:$('#intel-q').value,filter:$('#intel-filter').value,offset:intelOffset});
-  const {rows,sources,configured}=await api('/api/advisories?'+params);
+  const [{rows,sources},{feeds:catalog,history}]=await Promise.all([api('/api/advisories?'+params),api('/api/feeds')]);
   if(n!==intelRun)return;
-  const feeds=$('#intel-sources');feeds.replaceChildren();
-  if(!configured.length)feeds.append(el('p','','No automatic sources. Configure intelligence_sources in node.toml to poll trusted HTTPS feeds hourly.'));
-  for(const name of new Set([...configured,...sources.map(s=>s.name)])) {
-    const s=sources.find(x=>x.name===name);
-    const row=el('div','tools');
-    row.append(el('span','',`${name} · ${s?.error || (s ? s.records+' records · '+fmtWhen(s.successful_at) : 'Pending')}`));
-    if(configured.includes(name))row.append(intelButton('Sync now',()=>importIntel(name)));
-    feeds.append(row);
+  const feeds=$('#intel-sources');
+  const key=JSON.stringify([catalog,sources]);
+  if(feeds.lastKey!==key){
+    feeds.replaceChildren();feeds.lastKey=key;
+    for(const name of new Set([...catalog.map(c=>c.name),...sources.map(s=>s.name)])) {
+      const s=sources.find(x=>x.name===name), config=catalog.find(c=>c.name===name);
+      const row=el('div','tools');
+      row.append(el('strong','',name),el('span','',s?.successful_at?`${s.records} records · ${fmtWhen(s.successful_at)}`:'Never synced'));
+      if(s?.error)row.append(el('span','st-failed',s.error));
+      if(config){
+        const select=el('select');select.setAttribute('aria-label',name+' refresh interval');
+        for(const m of new Set([0,15,60,360,1440,10080,config.minutes]))select.add(new Option(m?`Every ${m} min`:'Manual only',m));
+        select.value=config.minutes;
+        row.append(select,intelButton('Save schedule',async()=>{
+          await api('/api/feeds',{method:'PUT',body:JSON.stringify({name,minutes:Number(select.value)})});
+          toast('Schedule saved.','ok');intelReload(intelOffset);
+        }),intelButton('Sync now',()=>importIntel(name)));
+      }
+      feeds.append(row);
+    }
   }
+  $('#feed-history').replaceChildren(...history.map(h=>el('p','hint',`${fmtWhen(h.finished_at)} · ${h.source} · ${h.trigger_kind} · ${h.error||h.records+' records'}`)));
   $('#intel-prev').disabled=!intelOffset;$('#intel-next').disabled=rows.length<=50;
   const box=$('#intel-list');box.replaceChildren();
   if(!rows.length)box.append(el('p','empty','No matching advisories. Check your sources and filters.'));

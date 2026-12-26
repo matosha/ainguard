@@ -55,7 +55,7 @@ fn insert(out: &mut BTreeMap<String, Report>, mut r: Report) {
     if !matches!(r.patch.as_str(), "available" | "unavailable") {
         r.patch = "unknown".into();
     }
-    if out.len() < 5000 {
+    if out.len() <= 5000 {
         out.entry(r.id.clone()).or_insert(r);
     }
 }
@@ -230,6 +230,9 @@ pub(super) fn parse(text: &str, source: &str) -> Result<Vec<Report>> {
         xml(text, source, &mut out)?;
     } else {
         json(text, &mut out)?;
+    }
+    if out.len() > 5000 {
+        bail!("More than 5000 records; split the archive");
     }
     if out.is_empty() {
         bail!("No supported advisories");

@@ -334,6 +334,8 @@ impl NodeConfig {
             anyhow::ensure!(
                 !name.trim().is_empty()
                     && !name.starts_with("manual:")
+                    && !name.starts_with("archive:")
+                    && crate::intelligence::feeds::valid_endpoint(name, url)
                     && name.len() <= 80
                     && endpoint.scheme() == "https"
                     && endpoint.username().is_empty()
