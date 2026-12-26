@@ -1,5 +1,5 @@
-//! Opt-in measured software inventory. No executable paths, arguments, PIDs,
-//! remote peers or usernames are sent over the wire.
+//! Opt-in measured software inventory. Package paths require a separate
+//! local opt-in. Process arguments, PIDs and remote peers are not sent.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -44,6 +44,9 @@ pub struct Program {
     pub version: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub publisher: String,
+    /// Package metadata only, never a command line or running process path.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub install_path: String,
     pub source: String,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub signals: std::collections::BTreeSet<Signal>,
@@ -89,6 +92,7 @@ fn safe(text: &str) -> bool {
 impl Program {
     pub fn valid(&self) -> bool {
         !self.name.trim().is_empty()
+            && safe(&self.install_path)
             && [&self.name, &self.version, &self.publisher, &self.source]
                 .iter()
                 .all(|s| safe(s))

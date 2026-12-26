@@ -3,7 +3,6 @@
 const approvalNotes = new Map();
 const pages = [...document.querySelectorAll('#rail a:not(.wordmark)')];
 for (const page of pages) page.dataset.title = page.textContent.trim();
-const stages = ['Detected', 'Reviewed', 'Remediation pending', 'Verified', 'Resolved'];
 let polling = false, queued = false, lastReport;
 
 function navigate() {
@@ -46,10 +45,9 @@ async function refreshAll() {
       case 'inventory': work.push(refreshFleet(),loadProbes().then(loadProbeDetail)); break;
       case 'procedures': work.push(loadProcedures()); break;
       case 'health': work.push(health(),status.then(loadMonitoring)); break;
-      case 'usage': work.push(loadUsage()); break;
       case 'advisories': work.push(loadIntelligence()); break;
       case 'mitigations': work.push(loadMitigations()); break;
-      case 'findings': work.push(loadFindings()); break;
+      case 'labels': work.push(loadLabels()); break;
       case 'main':
         if (state.tab === 'asks') work.push(loadAsks());
         if (state.tab === 'history') work.push(loadHistory());
@@ -88,12 +86,12 @@ async function overview() {
 }
 function renderOverview() {
   const online = connected(), total = state.fleet.total, pending = state.pendingCount||0;
-  const {open,critical,resolved,recent} = state.overview;
+  const {recent} = state.overview;
   const failures = recent.filter(failureReason).length;
   const stats = [
     ['Connected',online + ' / ' + total,'inventory','Fleet inventory'],
-    ['Open findings',open,'findings',critical + ' critical'],
-    ['Resolved',resolved,'findings','Operator recorded'],
+    ['Complete inventory',state.fleet.complete,fleetLink({coverage:'complete'}),'Software evidence'],
+    ['Offline',total-online,fleetLink({connection:'Offline'}),'Check connectivity'],
     ['Pending decisions',pending,'approvals','Review approvals']
   ];
   $('#metrics').replaceChildren(...stats.map(([name,value,dest,desc]) => {
@@ -130,6 +128,7 @@ async function taskDetail(id) {
   bar.value = steps - waiting;
   bar.setAttribute('aria-label','Finished steps');
   box.replaceChildren(el('h2','',`${steps - waiting} of ${steps} steps finished · ${failed} unsuccessful`),bar);
+  box.append(labelShortcut('task',id));
   renderAskDetailInto(box, ask);
 }
 
@@ -204,7 +203,6 @@ function renderDefaults(s) {
     line('Instruction results', retention(r.results_days)),
     line('Terminal instructions', retention(r.instructions_days)),
     line('Audit records', retention(r.audit_days)),
-    line('Operator findings', 'No automatic expiry'),
     el('p','','Deleting an instruction also removes its result. Monitor agents report inventory and connectivity only. Passive mode permits package changes.')
   );
 }
@@ -231,63 +229,6 @@ $('#report').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 };
 
-let findingOffset=0,findingSeq=0,findingTimer;
-async function loadFindings() {
-  const seq=++findingSeq;
-  const params=new URLSearchParams({offset:findingOffset,q:$('#find-search').value,resolved:$('#include-resolved').checked});
-  const [findings,summaries] = await Promise.all([api('/api/findings?'+params),api('/api/fleet/summaries')]);
-  if(seq!==findingSeq)return;
-  const snapshot = JSON.stringify([findingOffset,findings,summaries]);
-  if (snapshot === state.findingsSnapshot) return;
-  state.findingsSnapshot = snapshot;
-  state.findings = findings;
-  const expanded = new Set(Array.from(document.querySelectorAll('#summaries details[open]'), d => d.dataset.agent));
-  $('#summaries').replaceChildren(...summaries.map(a => {
-    const section = el('details');
-    section.dataset.agent = a.id;
-    section.open = expanded.has(a.id);
-    section.append(el('summary','',a.hostname + ' · ' + a.id.slice(0,8)),el('p','',a.latest_findings));
-    return section;
-  }));
-  if (!summaries.length) $('#summaries').textContent = 'No planner summaries recorded.';
-  renderFindings();
-}
-async function saveFinding(path,body) {
-  await api('/api/findings' + path,{method:'POST',body:JSON.stringify(body)});
-  refreshAll();
-}
-$('#record').onsubmit = async e => {
-  e.preventDefault();
-  const form = e.currentTarget;
-  e.submitter.disabled = true;
-  try {
-    await saveFinding('',{title:$('#issue').value,severity:$('#severity').value,evidence:$('#evidence').value});
-    form.reset();
-  } catch (err) { toast(err.message,'bad'); }
-  finally { e.submitter.disabled = false; }
-};
-function renderFindings() {
-  const rows = state.findings.slice(0,50);
-  $('#issues').replaceChildren(...rows.map(f => {
-    const card = el('article');
-    card.append(line(f.severity + ' · ' + f.title,stages[f.stage]),el('p','',f.evidence),el('small','',new Date(f.created_at).toLocaleString()));
-    f.notes.forEach((n,i) => card.append(el('p','',stages[i+1] + ' · ' + n)));
-    if (f.stage < 4) {
-      const next = el('button','btn','Move to ' + stages[f.stage+1]);
-      next.onclick = async () => {
-        const note = window.prompt('Record evidence for ' + stages[f.stage+1] + ' (required)');
-        if (note === null) return;
-        try { await saveFinding('/' + f.id,{stage:f.stage,note}); }
-        catch (err) { toast(err.message,'bad'); }
-      };
-      card.append(next);
-    }
-    return card;
-  }));
-  if (!rows.length) $('#issues').textContent = 'No matching findings.';
-  $('#issues').append(pageButtons(findingOffset,50,state.findings.length,n=>{findingOffset=n;return loadFindings();}));
-}
-$('#find-search').oninput = $('#include-resolved').onchange = ()=>{findingOffset=0;clearTimeout(findingTimer);findingTimer=setTimeout(()=>loadFindings().catch(e=>toast(e.message,'bad')),250);};
 
 $('#compose').onsubmit = e => {
   e.preventDefault();
@@ -380,7 +321,7 @@ document.addEventListener('keydown',e => {
   }
 });
 // Keep filter choices per browser tab. Never persist task text or evidence here.
-for (const id of ['history-failures','include-resolved']) {
+for (const id of ['history-failures']) {
   const input = $('#' + id);
   const key = 'ainguard.filter.' + id;
   const checked = input.type === 'checkbox';

@@ -111,13 +111,17 @@ pub async fn checkin(
         Some(_) => (false, None),
         None => (true, None),
     };
-    sqlx::query(
+    // A queued request survives offline periods and failed uploads. If software
+    // is disabled the regular check-in already contains all permitted facts.
+    let refresh = sqlx::query_scalar::<_, Option<Uuid>>(
         "UPDATE agents SET last_seen_at = now(), hostname = $2, agent_version = $3,
                 boot_id = $4, last_ip = $5, agent_uptime_secs = $7,
                 host_uptime_secs = $8, system_profile = $9,
                 software_inventory = CASE WHEN $10 THEN $11 ELSE software_inventory END,
+                context_refresh = CASE WHEN $10 AND ($11 IS NULL OR context_refresh=$12)
+                                       THEN NULL ELSE context_refresh END,
                 os = CASE WHEN agents.os = '' AND $6 <> '' THEN $6 ELSE agents.os END
-         WHERE id = $1",
+         WHERE id = $1 RETURNING context_refresh",
     )
     .bind(agent_id)
     .bind(&req.hostname)
@@ -135,10 +139,11 @@ pub async fn checkin(
     )
     .bind(replace_inventory)
     .bind(snapshot)
-    .execute(&state.pool)
+    .bind(req.refreshed)
+    .fetch_one(&state.pool)
     .await?;
 
-    // Seed missing context without overwriting planner findings or touching
+    // Seed missing context without overwriting planner context or touching
     // the version on every poll. Only accept known package manager tokens.
     let manager = req.pkg_manager.as_deref().filter(|name| {
         *name != ainguard_common::schema::UNKNOWN
@@ -171,6 +176,7 @@ pub async fn checkin(
     .await?;
 
     let common = CheckinCommon {
+        refresh,
         mode: ainguard_common::policy::Mode::parse(&agent.mode)
             .unwrap_or(ainguard_common::policy::Mode::Monitor),
         policy_hash: state.planner.policy.hash().to_string(),

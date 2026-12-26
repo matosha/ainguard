@@ -203,6 +203,7 @@ fn make_csr() -> (rcgen::KeyPair, String) {
 
 fn checkin_request(boot_id: &str) -> CheckinRequest {
     CheckinRequest {
+        refreshed: None,
         software: None,
         hostname: "itest-host".into(),
         boot_id: boot_id.into(),

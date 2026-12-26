@@ -8,7 +8,8 @@ $paths = @(
   'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 $apps = @(Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | Where-Object DisplayName)
-# Only boolean associations leave the machine; paths and arguments stay local.
+# Do not export process paths. Only machine-wide installation directories
+# under known roots are eligible for optional path reporting.
 $running = @()
 $services = @()
 $scheduled = @()
@@ -31,7 +32,13 @@ $programs = @(foreach ($app in $apps) {
       }
     }
   }
-  @{name=[string]$app.DisplayName;version=[string]$app.DisplayVersion;publisher=[string]$app.Publisher;source='registry';signals=$signals}
+  $item = @{name=[string]$app.DisplayName;version=[string]$app.DisplayVersion;publisher=[string]$app.Publisher;source='registry';signals=$signals}
+  $location = ([string]$app.InstallLocation).Trim().Trim([char]34).TrimEnd('\')
+  if ($location -match '^[A-Za-z]:\\(Program Files( \(x86\))?|ProgramData|Windows)\\' -and
+      $location -notmatch '(\.\.|[/%])' -and $location.Length -le 256) {
+    $item.install_path = $location
+  }
+  $item
 })
 if (!$programs.Count) {
   $partial = $true

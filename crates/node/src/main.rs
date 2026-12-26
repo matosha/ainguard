@@ -125,9 +125,9 @@ enum CaCmd {
 
 #[derive(Subcommand)]
 enum KeyCmd {
-    /// Create a one-time binding key. Monitor permits no remote commands.
+    /// Create a one-time binding key. Moderate permits package changes. Use monitor for inventory only.
     Create {
-        #[arg(long, default_value = "monitor")]
+        #[arg(long, default_value = "moderate")]
         mode: String,
         #[arg(long, default_value = "")]
         label: String,

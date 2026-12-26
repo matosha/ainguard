@@ -13,11 +13,22 @@ function recipeView(r) {
   else box.append(el('p','','Verification only. Apply and roll back using your approved manual procedure.'));
   return box;
 }
+$('#review-id').onsubmit=async e=>{
+  e.preventDefault();
+  const id=$('#mitigation-id').value.trim().toUpperCase();
+  if(!id)return;
+  try {
+    await api('/api/advisories/'+encodeURIComponent(id)+'/review',{method:'POST'});
+    await openReview(id);
+  } catch(err){toast(err.message,'bad');}
+};
 function showRecipe() {
   const r=controlCatalog[$('#recipe').value];
   const scope=$('#mitigation-targets'), canary=$('#mitigation-canary');
   scope.replaceChildren();canary.replaceChildren();
-  $('#recipe-info').replaceChildren(r?recipeView(r):el('p','hint','No reviewed recipes. Add a mitigation_catalog entry to node.toml and restart the node.'));
+  $('#no-recipe').classList.toggle('hidden',!!r);
+  $('#mitigation-start').classList.toggle('hidden',!r);
+  $('#recipe-info').replaceChildren(...(r?[recipeView(r)]:[]));
   if(!r)return;
   remoteTargets(scope,[],r.platform,canary);
 }
@@ -28,6 +39,7 @@ $('#mitigation-form').onsubmit=async e=>{
   const recipe=$('#recipe').value, r=controlCatalog[recipe];
   const targets=[...($('#mitigation-targets').chosen?.keys()||[])];
   const advisory=$('#mitigation-id').value.trim().toUpperCase(),canary=$('#mitigation-canary').value;
+  if(!advisory)return toast('Enter the advisory ID first.','bad');
   if(!r||!targets.length||!canary)return toast('Select a recipe, targets and a canary.','bad');
   if(!await confirmDialog('Start canary checks?',`${advisory} · ${recipe} v${r.version}\nCanary: ${agentById(canary)?.hostname}\n${targets.length} selected. No automatic changes.`,{okLabel:'Start checks'}))return;
   try {
@@ -56,7 +68,7 @@ function renderPlan(p) {
   if(p.phase==='canary')buttons.append(intelButton('Promote checks',()=>controlAction(p,'promote')));
   const details=el('details');details.dataset.plan=p.id;
   details.append(el('summary','','Reviewed plan & rollback'),recipeView(r));
-  card.append(heading,el('p','',`${p.title} · ${protectedCount}/${targets.length} verified · review due ${proofTime(p.review_at)}`),buttons,details);
+  card.append(heading,labelTools('plan',p.id,p.labels),el('p','',`${p.title} · ${protectedCount}/${targets.length} verified · review due ${proofTime(p.review_at)}`),buttons,details);
   if(p.patch==='available')card.append(el('p','control-warning','Permanent fix available. Confirm applicability, verify the patch and review the workaround before removing it.'));
   if(new Date(p.updated_at)>new Date(p.created_at))card.append(el('p','control-warning','Advisory revised since this plan was created. Review guidance.'));
   for(const t of targets) {
@@ -91,7 +103,8 @@ async function loadMitigations() {
   const seq=++controlSeq;
   const {catalog,plans}=await api('/api/mitigations?offset='+planOffset+'&'+planQuery);
   if(seq!==controlSeq)return;
-  if(!$('#recipe').options.length||JSON.stringify(catalog)!==JSON.stringify(controlCatalog)){
+  if(!$('#recipe').dataset.loaded||JSON.stringify(catalog)!==JSON.stringify(controlCatalog)){
+    $('#recipe').dataset.loaded='yes';
     controlCatalog=catalog;
     $('#recipe').replaceChildren(...Object.keys(catalog).map(k=>new Option(k,k)));
     showRecipe();

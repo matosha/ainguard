@@ -159,12 +159,12 @@ pub async fn list(
     State(s): State<AppState>,
     Query(q): Query<Filter>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t) FROM (SELECT a.*,m.matched,m.active, jsonb_array_length(c.version_rules) AS rule_count,
+    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t) FROM (SELECT a.*,c.labels,m.matched,m.active, jsonb_array_length(c.version_rules) AS rule_count,
         (c.version_rules<>'[]' AND (NOT c.rules_current OR c.reviewed_at<=now()-interval '30 days')) AS review_due
         FROM advisory_summary a JOIN advisory_cases c ON c.id=a.id
         CROSS JOIN LATERAL (SELECT count(DISTINCT u.agent_id) AS matched, count(DISTINCT u.agent_id) FILTER(WHERE usage_state(u,$4)='active') AS active
             FROM software_usage u JOIN agents h ON h.id=u.agent_id WHERE h.status='active' AND u.present AND (lower(u.name)=lower(a.product) OR inventory_product(u.source,u.name)=lower(a.product))) m
-        WHERE strpos(lower(a.id||' '||a.title||' '||COALESCE(a.product,'')),lower($1))>0
+        WHERE (strpos(lower(a.id||' '||a.title||' '||COALESCE(a.product,'')),lower($1))>0 OR lower($1)=ANY(c.labels))
         AND CASE $2 WHEN 'review' THEN c.version_rules<>'[]' AND (NOT c.rules_current OR c.reviewed_at<=now()-interval '30 days') WHEN 'relevant' THEN m.matched>0 WHEN 'kev' THEN a.kev WHEN 'critical' THEN a.cvss>=9 WHEN 'no_patch' THEN a.patch='unavailable' WHEN 'unknown' THEN a.patch='unknown' WHEN 'guidance' THEN a.guidance WHEN 'unmapped' THEN a.product IS NULL ELSE true END
         ORDER BY (m.matched>0) DESC, a.kev DESC, (m.active>0) DESC, a.cvss DESC NULLS LAST, a.epss DESC NULLS LAST,a.updated_at DESC,a.id LIMIT 51 OFFSET $3) t")
         .bind(q.search.trim()).bind(q.filter).bind(q.offset.max(0)).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).fetch_all(&s.pool).await?;
@@ -186,7 +186,7 @@ pub async fn detail(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let case: Value = sqlx::query_scalar("SELECT to_jsonb(s)||jsonb_build_object('rules',c.version_rules,'generation',c.generation,
+    let case: Value = sqlx::query_scalar("SELECT to_jsonb(s)||jsonb_build_object('labels',c.labels,'additional_context',c.additional_context,'rules',c.version_rules,'generation',c.generation,
         'current',c.rules_current AND c.reviewed_at>now()-interval '30 days') FROM advisory_summary s JOIN advisory_cases c USING(id) WHERE s.id=$1")
         .bind(&id)
         .fetch_optional(&mut *tx)
