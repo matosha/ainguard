@@ -1,6 +1,8 @@
 //! Inbound advisory data only. Sources are administrator-configured HTTPS
 //! endpoints. Neither an advisory nor a model output authorizes execution.
+pub mod feeds;
 mod parse;
+pub use feeds::spawn;
 #[cfg(test)]
 #[tokio::test]
 async fn sources_merge_and_revisions_are_idempotent() -> anyhow::Result<()> {
@@ -20,8 +22,38 @@ async fn sources_merge_and_revisions_are_idempotent() -> anyhow::Result<()> {
             .await
             .is_ok()
     );
+    assert!(store(&pool, &id, "not json").await.is_err());
+    let state:(i32,bool,bool)=sqlx::query_as("SELECT records,successful_at IS NOT NULL,error IS NOT NULL FROM advisory_sources WHERE name=$1").bind(&id).fetch_one(&pool).await?;
+    assert_eq!(state, (1, true, true));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM feed_runs WHERE source=$1")
+            .bind(&id)
+            .fetch_one(&pool)
+            .await?,
+        4
+    );
+    sqlx::query("DELETE FROM feed_runs WHERE source IN ($1,$2)")
+        .bind(&id)
+        .bind(&epss)
+        .execute(&pool)
+        .await?;
+    let old = json!({"id":id,"patch":"unavailable"}).to_string();
+    let archive = format!("archive:{id}");
+    for _ in 0..2 {
+        store(&pool, &archive, &old)
+            .await
+            .map_err(|e| anyhow::anyhow!(e.message))?;
+    }
     let row:(String,String,i64)=sqlx::query_as("SELECT patch,product,(SELECT count(*) FROM advisory_history WHERE advisory=$1) FROM advisory_summary WHERE id=$1").bind(&id).fetch_one(&pool).await?;
-    assert_eq!(row, ("available".into(), "Example".into(), 3));
+    assert_eq!(row, ("available".into(), "Example".into(), 4));
+    sqlx::query("DELETE FROM feed_runs WHERE source=$1")
+        .bind(&archive)
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM advisory_sources WHERE name=$1")
+        .bind(&archive)
+        .execute(&pool)
+        .await?;
     sqlx::query("DELETE FROM advisory_cases WHERE id=$1")
         .bind(&id)
         .execute(&pool)
@@ -50,66 +82,44 @@ fn invalid(reason: &str) -> ApiError {
 }
 
 async fn store(pool: &crate::db::Pool, source: &str, text: &str) -> Result<usize, ApiError> {
-    let rows = parse::parse(text, source)
-        .map_err(|_| invalid("No valid records. Use RSS, Atom or supported JSON."))?;
-    let count = rows.len();
-    let payload = serde_json::to_value(rows).map_err(ApiError::internal)?;
     let mut tx = pool.begin().await?;
-    sqlx::query("INSERT INTO advisory_cases(id) SELECT item->>'id' FROM jsonb_array_elements($1) item ORDER BY 1 ON CONFLICT DO NOTHING")
-        .bind(&payload).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO advisory_reports(advisory,source,report) SELECT item->>'id',$2,item FROM jsonb_array_elements($1) item ORDER BY 1
-        ON CONFLICT(advisory,source) DO UPDATE SET report=excluded.report,received_at=now() WHERE advisory_reports.report IS DISTINCT FROM excluded.report")
-        .bind(payload).bind(source).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO advisory_sources(name,successful_at,records) VALUES($1,now(),$2) ON CONFLICT(name) DO UPDATE SET checked_at=now(),successful_at=now(),records=$2,error=NULL")
-        .bind(source).bind(count as i32).execute(&mut *tx).await?;
+    let result = save(&mut tx, source, text).await;
+    feeds::finish(&mut tx, source, "import", &result).await?;
     tx.commit().await?;
-    Ok(count)
-}
-async fn download(url: &str) -> anyhow::Result<String> {
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let mut response = client.get(url).send().await?;
-    anyhow::ensure!(response.status().is_success(), "source unavailable");
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        anyhow::ensure!(bytes.len() + chunk.len() <= MAX_FEED, "feed too large");
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(String::from_utf8(bytes)?)
-}
-async fn refresh(s: &AppState, name: &str, url: &str) -> Result<usize, ApiError> {
-    let result = match download(url).await {
-        Ok(data) => store(&s.pool, name, &data).await,
-        Err(_) => Err(invalid("Feed unavailable, redirected or over 8 MiB.")),
-    };
-    if result.is_err() {
-        sqlx::query("INSERT INTO advisory_sources(name,error) VALUES($1,'Download or parsing failed') ON CONFLICT(name) DO UPDATE SET checked_at=now(),error=excluded.error")
-            .bind(name).execute(&s.pool).await?;
-    }
     result
 }
-pub fn spawn(s: AppState) {
-    if s.config.intelligence_sources.is_empty() {
-        return;
+async fn save(tx: &mut sqlx::PgConnection, source: &str, text: &str) -> Result<usize, ApiError> {
+    let rows = parse::parse(text, source).map_err(|_| {
+        invalid("Invalid or oversized feed. Use RSS, Atom or supported JSON with up to 5,000 IDs.")
+    })?;
+    let count = rows.len();
+    let payload = serde_json::to_value(rows).map_err(ApiError::internal)?;
+    if source.starts_with("archive:") {
+        // Only seed new cases. For an existing case, append evidence without replacing live intelligence.
+        sqlx::query("WITH items AS (SELECT item->>'id' id,item FROM jsonb_array_elements($1) item),
+            added AS (INSERT INTO advisory_cases(id) SELECT id FROM items ORDER BY id ON CONFLICT DO NOTHING RETURNING id),
+            seeded AS (INSERT INTO advisory_reports(advisory,source,report) SELECT id,$2,item FROM items JOIN added USING(id))
+            INSERT INTO advisory_history(advisory,source,received_at,report)
+            SELECT id,$2,now(),item FROM items WHERE NOT EXISTS (SELECT 1 FROM added WHERE added.id=items.id)
+            AND NOT EXISTS (SELECT 1 FROM advisory_history h WHERE h.advisory=items.id AND h.source=$2 AND h.report=items.item)")
+            .bind(&payload).bind(source).execute(&mut *tx).await?;
+    } else {
+        sqlx::query("INSERT INTO advisory_cases(id) SELECT item->>'id' FROM jsonb_array_elements($1) item ORDER BY 1 ON CONFLICT DO NOTHING")
+        .bind(&payload).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO advisory_reports(advisory,source,report) SELECT item->>'id',$2,item FROM jsonb_array_elements($1) item ORDER BY 1
+        ON CONFLICT(advisory,source) DO UPDATE SET report=excluded.report,received_at=now() WHERE advisory_reports.report IS DISTINCT FROM excluded.report")
+        .bind(payload).bind(source).execute(&mut *tx).await?;
     }
-    tokio::spawn(async move {
-        loop {
-            for (name, url) in &s.config.intelligence_sources {
-                if refresh(&s, name, url).await.is_err() {
-                    tracing::warn!(source=%name,"advisory refresh failed");
-                }
-            }
-            tokio::time::sleep(Duration::from_secs(3600)).await;
-        }
-    });
+    sqlx::query("INSERT INTO advisory_sources(name,successful_at,records) VALUES($1,now(),$2) ON CONFLICT(name) DO UPDATE SET checked_at=now(),successful_at=now(),records=$2,error=NULL")
+        .bind(source).bind(count as i32).execute(&mut *tx).await?;
+    Ok(count)
 }
 #[derive(Deserialize)]
 pub struct Import {
     source: String,
     document: Option<String>,
+    #[serde(default)]
+    archive: bool,
 }
 pub async fn ingest(
     State(s): State<AppState>,
@@ -120,7 +130,7 @@ pub async fn ingest(
     let count = if document == Some(ENISA_EXPLOITED)
         || (document.is_none() && input.source == ENISA_EXPLOITED)
     {
-        refresh(&s, "ENISA EUVD exploited", ENISA_EXPLOITED).await?
+        feeds::sync(&s, ENISA_EXPLOITED).await?
     } else if let Some(doc) = document {
         if doc.starts_with("https://") || doc.starts_with("http://") {
             return Err(invalid(
@@ -130,14 +140,10 @@ pub async fn ingest(
         if input.source.trim().is_empty() || input.source.len() > 80 || doc.len() > 1024 * 1024 {
             return Err(invalid("Provide a source name and a document up to 1 MiB."));
         }
-        store(&s.pool, &format!("manual:{}", input.source.trim()), doc).await?
+        let prefix = if input.archive { "archive" } else { "manual" };
+        store(&s.pool, &format!("{prefix}:{}", input.source.trim()), doc).await?
     } else {
-        let url = s
-            .config
-            .intelligence_sources
-            .get(&input.source)
-            .ok_or_else(|| invalid("Unknown configured feed"))?;
-        refresh(&s, &input.source, url).await?
+        feeds::sync(&s, &input.source).await?
     };
     Ok(Json(json!({"records":count})))
 }

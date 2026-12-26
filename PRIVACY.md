@@ -19,7 +19,7 @@ The person or organisation running an installation chooses the hosts, database, 
 
 **Mitigation evidence:** Plans retain the reviewed recipe, targets and run history. Do not include secrets in commands, labels, expected values or results. Instruction retention can remove underlying evidence; missing evidence cannot pass. Exported JSON includes command definitions and output previews. Protect it like the console. Choosing Explain and confirming sends bounded evidence to the configured provider, which may be external. Automatic checks do not need a model verdict.
 
-**Optional advisory feeds:** The node requests configured HTTPS URLs from its own network without appending fleet identifiers or package names. Publishers see the node's outgoing network address. Parsed advisories, revision history, mappings and source names are retained locally until administratively removed. Do not import secrets. No automatic external subscription is enabled.
+**Optional advisory feeds:** The node requests configured HTTPS URLs and operator-selected ENISA or CISA (GitHub-hosted) feeds from its own network without appending fleet identifiers or package names. Publishers see the node's outgoing network address. Parsed advisories, revision history, mappings and source names are retained locally until administratively removed. Do not import secrets. No automatic external subscription is enabled.
 
 **Monitor mode still reports inventory and connectivity.** It does not accept remote commands. Hostnames, addresses, file paths and output can identify people or reveal confidential information even when no personal details were deliberately requested. Avoid putting secrets or unnecessary personal information into tasks, findings and approval notes.
 
