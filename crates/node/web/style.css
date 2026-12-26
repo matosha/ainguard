@@ -235,7 +235,7 @@ html, body {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
-.ask-detail-head .ask-cmd { font-size: 13.5px; }
+.ask-detail-head .ask-cmd { font-size: 13.5px; flex:1 1 300px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ask-detail-head .hint { font-size: 12px; color: var(--text-faint); }
 
 /* Hosts a paused fleet held back from this run: an ask that reached four of
@@ -259,19 +259,43 @@ html, body {
 .skipped-row .host-name { flex: 0 1 auto; font-size: 12.5px; }
 .skipped-row .host-sub { white-space: normal; }
 
-.host-cards { display: flex; flex-direction: column; gap: 10px; }
+.host-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
 .host-card {
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
-  background: var(--bg-raise);
-  overflow: hidden;
+  min-width:0;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--bg-raise);
+  overflow:hidden;
+}
+.host-card-head,.step-head {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:6px 16px;
 }
 .host-card-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border-soft);
+  padding:13px 16px;
+  background:var(--bg-raise-2);
+}
+.host-card-head .host-name { flex:1 1 220px; font-size:15px; overflow-wrap:anywhere; }
+.host-card .host-sub { white-space:normal; font-size:12px; font-variant-numeric:tabular-nums; }
+.task-step { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:14px 16px; border-top:1px solid var(--border); }
+.task-verdict { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.task-verdict .chip-status { white-space:normal; }
+.task-verdict .task-key:not(:first-child) { margin-left:12px; }
+.task-key { color:var(--text-dim); font-size:12px; font-weight:600; }
+.task-reason { font-size:13px; line-height:1.55; overflow-wrap:anywhere; white-space:pre-wrap; }
+.step-field { display:grid; grid-template-columns:74px minmax(0,1fr); gap:8px; align-items:baseline; }
+.step-command { display:flex; gap:10px; align-items:flex-start; background:var(--bg); border-radius:6px; padding:10px 12px; }
+.step-command .host-cmd { min-width:0; flex:1; white-space:pre-wrap; font:12.5px/1.6 var(--mono); overflow-wrap:anywhere; }
+.step-command .copy-btn { flex:none; }
+.task-step .host-out { border-radius:6px; line-height:1.6; overflow-wrap:anywhere; }
+@media (max-width:680px) {
+  .step-field { grid-template-columns:minmax(0,1fr); }
+  .task-verdict { display:grid; grid-template-columns:auto minmax(0,1fr); justify-items:start; }
+  .task-verdict .task-key:not(:first-child) { margin-left:0; }
+  .task-step,.host-card-head { padding:12px; }
 }
 .host-name { font-weight: 650; font-size: 13px; flex: 1; min-width: 0; }
 .host-sub { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; }
@@ -323,7 +347,6 @@ html, body {
 .result-output { min-width: 0; }
 .stream-label { display: block; font: 11px var(--mono); margin-bottom: 4px; }
 .host-out + .stream-label { margin-top: 8px; }
-.host-card > .result-output, .host-card > .failure-reason { padding: 8px 12px; }
 .asset-hist-row.has-failure { border-left: 3px solid var(--bad); }
 .failure-reason { color: var(--bad); overflow-wrap: anywhere; }
 .st-recovered { color: var(--ok); background: var(--bg-raise-2); }
@@ -412,15 +435,6 @@ html, body {
   margin-top: 2px;
 }
 .agent-ctx.empty { color: var(--text-faint); font-style: italic; }
-.agent-findings {
-  font-size: 11px;
-  font-style: italic;
-  color: var(--text-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 2px;
-}
 
 .agent-unlink {
   flex: none;
@@ -451,14 +465,8 @@ html, body {
 /* --------------------------------------------------------- host detail ctx */
 
 .host-name-ip { color: var(--text-faint); font-weight: 500; }
-.host-ctx {
-  padding: 4px 12px;
-  font-size: 11px;
-  color: var(--text-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.host-ctx { padding:8px 16px; font-size:12px; color:var(--text-faint); overflow-wrap:anywhere; }
+.host-ctx summary { cursor:pointer; }
 
 /* ------------------------------------------------------------- approvals */
 
@@ -984,8 +992,6 @@ label.check, .proc-fields label.check {
   padding-top: 12px;
   border-top: 1px solid var(--border-soft);
 }
-.task-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
-.task-verdict > span:last-child { flex: 1 1 200px; }
 .chip-status input:disabled { margin: 0 4px 0 0; vertical-align: middle; }
 .ask-agent-row {
   display: flex;

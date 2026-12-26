@@ -110,7 +110,7 @@ exactly this set and nothing else.
 
 ### The mode matrix
 
-**Monitor** is the default for new keys. It allows connectivity and inventory reporting but no remote instructions, including package queries. The following matrix covers only the three execution modes. Switching to Monitor does not cancel already running work.
+**Moderate** is the default for new CLI keys and permits automatic package changes and recognized service restarts. Select **Monitor** explicitly for connectivity and inventory reporting but no remote instructions, including package queries. The following matrix covers only the three execution modes. Switching to Monitor does not cancel already running work.
 
 Every agent carries one enforcement mode, assigned by the binding key that
 enrolled it. The mode gates the *risk class* of each command. This matrix is a
@@ -662,10 +662,13 @@ See the [console guide](operations-console.md) for keyboard navigation, browser 
 | View | What it shows |
 | :--- | :--- |
 | **Overview** | Fleet connectivity, recent activity, pending decisions and the task composer. |
-| **Findings** | Operator-recorded findings and evidence, separate from planner summaries. |
+| **Labels** | Cross-object labels and search. Select an exact label to group matching records. |
 | **Node health** | Live traffic and history, node CPU/RAM, host GPU, database growth, agent uptime, AI usage and the seven-day instruction report. |
 | **Settings** | Node-wide AI profile and model selection, generation controls and a manual inference test. Layout and saved selections stay in this browser. |
-| **Fleet** | Find an agent and open Details for system facts, activity, command results and planner context. [Extended hardware reporting](operations-console.md#asset-profiles) is optional. |
+| **Fleet** | Open Details for system facts, commands and planner context. [Refresh Context](operations-console.md#refresh-context) requests fresh inventory without changing local opt-ins. |
+| **Software usage** | [Search a package, asset or version prefix](operations-console.md#software-usage). Compare first and last observations, usage and optional paths. No query runs on page load. |
+| **Threat intelligence** | Save additional context, review vendor ranges and compare inventory. [Optional research](operations-console.md#additional-context-and-research) requires a Parallel API key and confirmation. |
+| **Mitigations** | Start with a CVE and review inventory without a recipe. An approved check set is required to run recurring verification on supported hosts. |
 | **New task** | Send a natural-language task to all eligible agents or an explicit selection. |
 | **Tasks** | Manual and scheduled work, with per-agent commands and results. Failed means at least one agent finished unsuccessfully. Recovered means a failed attempt was followed by a successful alternate and no agent finished unsuccessfully. |
 | **Schedules** | Five-field UTC cron schedules. Use Run now to execute with the saved scope, including while paused. |
@@ -702,7 +705,7 @@ stop the loop without marking the goal verified. The limit is four steps
 including the first, or two fixed queries for update-only reviews, subject to
 `max_turns`. Process probes and legacy results have no verification checkbox.
 
-Dashboard endpoints: `GET /api/overview`, `GET /api/outcomes`, `GET /api/findings`, `POST /api/findings` and `POST /api/findings/{id}`.
+Dashboard endpoints: `GET /api/overview`, `GET /api/outcomes`, `GET /api/labels` and `PUT /api/labels/{kind}/{id}`.
 
 Other API routes: `GET /api/agents`, `GET /api/status`,
 `GET /api/history`, `POST /api/ask`, `GET /api/asks`, `GET /api/asks/{id}`,

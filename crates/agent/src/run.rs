@@ -131,7 +131,9 @@ pub async fn run_cmd(opts: RunOptions) -> Result<()> {
             .dir
             .join("software-inventory.enabled")
             .is_file()
-            .then(crate::software::Reporter::start),
+            .then(|| {
+                crate::software::Reporter::start(opts.dir.join("package-paths.enabled").is_file())
+            }),
         inventory: opts
             .dir
             .join("system-profile.enabled")
@@ -248,12 +250,16 @@ enum Flow {
 
 /// One checkin iteration: dispatch, optional execution, result POST.
 async fn iterate(ctx: &RunCtx<'_>, state: &mut AgentState, warned_skew: &mut bool) -> Result<Flow> {
+    let (software, refreshed) = match &ctx.probes.software {
+        Some(reporter) => {
+            let (report, id) = reporter.report();
+            (Some(report), id)
+        }
+        None => (None, None),
+    };
     let request = CheckinRequest {
-        software: ctx
-            .probes
-            .software
-            .as_ref()
-            .map(|reporter| reporter.report()),
+        refreshed,
+        software,
         system_profile: ctx
             .probes
             .inventory
@@ -277,6 +283,14 @@ async fn iterate(ctx: &RunCtx<'_>, state: &mut AgentState, warned_skew: &mut boo
     let response = ctx.client.checkin(&request).await?;
     if let (Some(reporter), Some(report)) = (&ctx.probes.software, &request.software) {
         reporter.ack(report);
+        let refresh = match &response {
+            CheckinResponse::Instruction(p) => p.common.refresh,
+            CheckinResponse::Idle(p) => p.common.refresh,
+            CheckinResponse::SessionComplete(p) => p.common.refresh,
+        };
+        if let Some(id) = refresh {
+            reporter.refresh(id);
+        }
     }
     state.last_checkin_at = Some(Utc::now());
 

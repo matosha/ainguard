@@ -48,7 +48,12 @@ fn summary(data: &Inventory, question: &str) -> Value {
             programs
                 .into_iter()
                 .take(40)
-                .map(|p| json!(p))
+                .map(|p| {
+                    // Local operator evidence is not model context.
+                    let mut row = json!(p);
+                    row.as_object_mut().unwrap().remove("install_path");
+                    row
+                })
                 .collect::<Vec<_>>(),
             1600usize,
         ),
@@ -78,6 +83,7 @@ mod tests {
         for n in 0..100 {
             data.programs.push(Program {
                 name: format!("pkg-{n}"),
+                install_path: String::new(),
                 signals: Default::default(),
                 version: "1".into(),
                 source: "dpkg".into(),
@@ -86,6 +92,7 @@ mod tests {
         }
         data.programs.push(Program {
             name: "nginx".into(),
+            install_path: "/usr/sbin/nginx".into(),
             signals: Default::default(),
             version: "2".into(),
             source: "dpkg".into(),
@@ -99,6 +106,7 @@ mod tests {
         });
         let view = summary(&data, "check nginx and 8080");
         assert_eq!(view["programs"][0]["name"], "nginx");
+        assert!(view["programs"][0].get("install_path").is_none());
         assert_eq!(view["tcp_listeners"][0]["origin"], "non_os");
         assert_eq!(view["sampled"], true);
         assert!(view.to_string().len() < 4000);

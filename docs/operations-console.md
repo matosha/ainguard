@@ -1,6 +1,6 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0022_fleet_explorer.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0024_usage_lookup.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 
@@ -10,11 +10,29 @@ Choose **Fleet → Details** or drill into a group count on Overview. Summary sh
 
 Windows reads both machine uninstall views and the agent account's HKCU, falling back to `Get-Package` (Programs and MSI) if no entries are returned. HKCU is **not** every signed-in user. WinGet update checks are separate. Linux uses dpkg or RPM and matches visible local TCP sockets to executables. **System package** means package ownership was found. **Non-OS** means a Linux package ownership lookup explicitly found no owner, or a Windows process matched a registered application's install directory. **Unknown** means attribution was inconclusive. An interpreter's package is not proof of the origin of the application it runs. UDP, inaccessible processes and software without a package or registry entry may not appear. Snapshots are bounded to 5,000 programs (1,000 on Windows), 256 listeners and 512 KiB, subject to the command output cap. Partial results do not prove absence.
 
-**Software usage** shows evidence per asset, source, application and version. With software inventory enabled, updated agents associate Windows install roots with processes, automatic/disabled services and enabled tasks. Debian-family agents also correlate dpkg file ownership with executables, loaded libraries, Unix listeners, systemd enablement/masking, package cron jobs, timers and declared dependencies. RPM-only and unmapped applications may have listener evidence only. These are associations, not proof of traffic, business use, or all possible scheduled jobs. No process arguments or paths are sent. An application can be in use without a TCP listener.
+### Refresh Context
+
+In **Fleet → Details**, choose **Refresh Context**. The next check-in requests a new snapshot; the collector runs in the background and uploads on a later check-in. The request remains queued for offline agents. Upgrade older agents to support the request. System and software collection still require local opt-in (`system-profile.enabled` and `software-inventory.enabled` in the agent state directory, then restart). No command is dispatched and the planner's assessment is not rewritten.
+
+![The asset drawer shows system and agent facts with the Refresh Context button](assets/console-profile.png)
+
+## Software usage
+
+**Software usage** starts empty. Choose Package (default), Asset name or Version, enter a case-insensitive prefix such as `apt` and click **Search**. The optional state filter narrows the matches. Clear resets the pane. No search runs automatically. Each row represents one asset, package source, name and version. Click the asset for details or the package for its fleet. First reported and Last observed are node receipt times, not install or launch times. Hover over the usage cell for its evidence.
+
+![A package prefix search for apt shows one row per asset, source, package and version](assets/console-usage.png)
+
+The console requests 100 rows at a time. `GET /api/usage?field=package&search=apt` accepts `field=package|asset|version`, `state` and the opaque `after` cursor from `next` with the original filters. Blank searches return no rows. This replaces offset paging and substring matching. Results are live, not a frozen export.
+
+**Optional paths:** With software reporting already enabled, create `package-paths.enabled` alongside its marker and restart the agent. Windows reports selected machine-wide install roots only; dpkg reports a representative system binary, preferring the package name. “Not reported” is normal for libraries, missing metadata, unsupported package managers, older agents and disabled reporting. It does not imply the package is missing.
+
+**Usage evidence.** With software inventory enabled, updated agents associate Windows install roots with processes, automatic/disabled services and enabled tasks. Debian-family agents also correlate dpkg file ownership with executables, loaded libraries, Unix listeners, systemd enablement/masking, package cron jobs, timers and declared dependencies. RPM-only and unmapped applications may have listener evidence only. These are associations, not proof of traffic, business use, or all possible scheduled jobs. No process command lines or runtime process paths are sent. An application can be in use without a TCP listener.
 
 A removal **review** is suggested only for a tracked executable with no other signal for `usage_dormancy_days` (default 30; 1–365). Partial samples, version changes or gaps over 30 minutes break continuity. Observations older than 24 hours are unknown, not safe. Reactivations after the review threshold are highlighted for seven days. Missing entries in complete inventories are marked removed; the version history is retained until opt-out or purge. No classification removes software or clears a vulnerability.
 
-Apply migration `0014_asset_profiles.sql` before using updated agents. To enable extended hardware reporting, create an empty file named `system-profile.enabled` in the enrolled agent's private state directory (the directory passed to `run --dir`) and restart that agent. To disable, remove the file and restart. The next accepted check-in without the profile clears the stored snapshot. Do not edit the generated enrollment configuration. This option is independent of task permissions and can be used in Monitor mode.
+## Hardware reporting
+
+To enable extended hardware reporting, create an empty file named `system-profile.enabled` in the enrolled agent's private state directory (the directory passed to `run --dir`) and restart that agent. To disable, remove the file and restart. The next accepted check-in without the profile clears the stored snapshot. Do not edit the generated enrollment configuration. This option is independent of task permissions and can be used in Monitor mode.
 
 The updated agent reads local OS version, architecture, processor name, available logical CPU count, physical memory, the system volume (Windows directory volume or Linux root filesystem) and a reboot hint where available. Hardware identification refreshes on restart; available capacity refreshes at check-in. Windows Update and Debian-family reboot markers are not definitive reboot checks. Unsupported measurements display as not reported. Capacity uses GiB; storage available to the agent may be quota-limited. Agent-reported facts are not attestation.
 
@@ -52,10 +70,10 @@ The operator token persists in browser storage after the tab closes. Use a trust
 
 The console requires a bearer token. The header summarizes active modes and configured AI processing. Monitor agents report inventory and connectivity only; they cannot be selected for remote tasks.
 
-Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>` URLs on the current console. The console polls every five seconds while visible; the last successful refresh is shown in the header. Refresh failures can leave old values visible.
+Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>` URLs on the current console. The console polls every 15 seconds while visible unless an asset drawer is open. Software searches run only on submission or page changes; the last successful refresh is shown in the header. Refresh failures can leave old values visible.
 
 - **Overview** counts connected agents, not healthy or compliant agents. The activity feed shows the seven most recent steps by creation time. The failure count covers up to twelve recent steps, not unique tasks. An unsuccessful attempt may belong to a recovered run.
-- **Fleet** groups assets by OS platform, enrollment status, mode or software inventory quality. Click any populated count, filter by hostname prefix, exact IP, UUID or installed package, or use Ctrl/Cmd K for quick lookup and advisory searches. Missing, stale and partial inventory are distinct. Complete means a recent non-partial report, not security compliance. Use Details for individual sessions and evidence. Filters appear in the browser URL fragment; do not enter secrets. Saved **views** are local filter presets and grouping, not permission to act. Saved **selections** are ID lists local to this browser origin. A selection is not a live membership rule. Loading one with unavailable agents leaves the current selection unchanged. Check the target list before submitting tasks or saving schedules.
+- **Fleet** groups assets by OS platform, enrollment status, mode or software inventory quality. Click any populated count, filter by hostname prefix, exact IP, UUID, label or installed package, or use Ctrl/Cmd K for quick lookup and advisory searches. Missing, stale and partial inventory are distinct. Complete means a recent non-partial report, not security compliance. Use Details for individual sessions and evidence. Filters appear in the browser URL fragment; do not enter secrets. Saved **views** are local filter presets and grouping, not permission to act. Saved **selections** are ID lists local to this browser origin. A selection is not a live membership rule. Loading one with unavailable agents leaves the current selection unchanged. Check the target list before submitting tasks or saving schedules.
 - **Tasks** requires explicit targets for new runs. Remote pickers keep selections across search pages. Console asks, process checks and scheduled procedure runs reject over 100 targets instead of truncating or silently dispatching more work; oversized scheduled probes are skipped. Review existing fleet-wide schedules before upgrading. Mitigations retain the 50-target cap. A fleet-wide selection is dynamic and excludes Monitor agents. The detail progress bar counts finished steps, including unsuccessful ones. The number of steps can change while work is in progress.
 - **Approvals** counts all pending decisions and shows the oldest 100 first. It shows held work with its host, proposed operation, and policy context. Approval requires confirmation; rejection requires a note. Draft notes are not durable.
 - **Schedules** starts new schedules paused unless explicitly enabled. It supports daily and weekday UTC presets with a preview. Use Custom for other five-field expressions. The preview is calculated from the browser clock, not an execution guarantee.
@@ -63,9 +81,21 @@ Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>
 - **Node health** shows observed API/database reads, configured planner, and enabled schedule count. These do not prove planner or scheduler availability. The JSON report includes aggregate counts by UTC creation date and current instruction status for today and the preceding six days. It excludes task text and output.
 - **Settings** shows configured concurrency, AI processing and effective retention, and controls compact layout and saved selections. Policy is managed outside the console.
 
+## Labels
+
+**Labels** provides a shared directory for assets, tasks, schedules, advisories, mitigation plans, steps, sessions and enrollment keys. Click a label for exact matches across object types. Label edits accept up to 20 comma-separated names of up to 40 ASCII letters, digits or `-_.:`. Fleet, advisory and plan searches also accept a label. Labels never select task targets automatically.
+
+![Selecting a label brings together matching assets, schedules and tasks](assets/console-labels.png)
+
+## Task details
+
+Each asset has its own heading with dispatch time, duration and exit code. Multiple attempts are grouped as numbered steps. Execution state and goal verification are separate: a command can succeed without meeting its goal. Review the reason, command, stdout and stderr together. Command text wraps without displacing the hostname.
+
+![A version check on two platforms with separate commands and stdout](assets/console-result.png)
+
 ## Fleet API migration
 
-`GET /api/fleet` returns `{rows,next}` in case-insensitive hostname and UUID order. Pass the opaque `next` value back as `after` with unchanged filters. Default `limit=50`, maximum 100. The list is live, not a frozen membership snapshot. Use `q`, `package`, `os`, `mode`, `status`, `connection` (`Connected` or `Offline`), `coverage` and `eligible=true`. `/api/fleet/groups` returns counts for the same scope. `POST /api/fleet/resolve` accepts up to 100 explicit UUIDs in `ids`. Legacy `/api/agents` rejects fleets over 100 with HTTP 422 rather than returning an incomplete list. Per-host `/api/agents/{id}` remains available. Advisory assessments and findings use offset pages of 50, campaigns 10, each with a lookahead row. Health samples the first 100 active agents, and Findings shows summaries for up to 50 agents.
+`GET /api/fleet` returns `{rows,next}` in case-insensitive hostname and UUID order. Pass the opaque `next` value back as `after` with unchanged filters. Default `limit=50`, maximum 100. The list is live, not a frozen membership snapshot. Use `q`, `package`, `os`, `mode`, `status`, `connection` (`Connected` or `Offline`), `coverage` and `eligible=true`. `/api/fleet/groups` returns counts for the same scope. `POST /api/fleet/resolve` accepts up to 100 explicit UUIDs in `ids`. Legacy `/api/agents` rejects fleets over 100 with HTTP 422 rather than returning an incomplete list. Per-host `/api/agents/{id}` remains available. Advisory assessments and labels use offset pages of 50, campaigns 10, each with a lookahead row. Health samples the first 100 active agents.
 
 ## Threat intelligence
 
@@ -81,6 +111,14 @@ Supported inputs: RSS items, Atom entries, CISA KEV JSON, NVD 2.0 vulnerability 
 
 Use a CVE or stable `ADV-` ID. Entries without CVEs get a source-scoped ID based on GUID, link or title. Imports keep the first item per ID per document. New revisions replace only that source's record; the console shows the latest 50 revisions. A missing patch field is **unknown**. CVSS uses the maximum current source score; EPSS uses the latest supplied score. The inbox prioritizes matched applications, known exploitation and active usage without changing published severity.
 
+### Additional context and research
+
+Enter an ID in **Mitigations → Review inventory**. Unknown IDs create unverified local worksheets. No recipe is required. In **Threat intelligence**, enter **Additional context** manually or choose **Research**. The latter requires `PARALLEL_API_KEY` in the node's environment at startup and a confirmation for each external request. Only the public CVE or EUVD ID and a fixed patch-review prompt are sent to Parallel Responses (low effort); API charges may apply. Drafts are untrusted plain text. Verify sources and save notes before leaving.
+
+Include a line such as `Package: php8.1-cli` and click **Use package in inventory check** to populate the package field. This does not save a mapping or run a command. Confirm the installed name, exact version or vendor release rules and choose **Save & compare inventory**. Neither research nor an inventory match verifies mitigation. For ongoing verification, configure a reviewed `mitigation_catalog` check set and select a first test host (canary) before promoting checks.
+
+![A saved note and proposed package comparison on a fictional advisory](assets/console-advisory.png)
+
 ### Review package applicability
 
 Map the advisory to the installed binary package name, not necessarily the vendor’s source package name. Matching ignores case and accepts Debian multiarch suffixes (for example `example` matches `example:amd64`). Use a literal version for candidate matching or expand **Vendor version ranges** and choose **Add release rule**. Check the original vendor notice before confirming. Enter a public HTTPS bulletin URL without secrets; it is recorded in the audit log, not fetched or independently validated. **Reassess inventory** reads the latest observations without running commands.
@@ -92,7 +130,11 @@ Map the advisory to the installed binary package name, not necessarily the vendo
 
 ## Mitigation assurance
 
-Start in **Threat intelligence → Review mitigation plan**. The catalog is empty by default. A node administrator must review vendor guidance, determine applicability and supply the recipe in `node.toml`. Source references are operator-provided, not authenticated by AInguard. Use a new version for every edit. Only Linux agents reporting a boot ID support assurance today. Windows inventory and advisory assessments still work.
+For a version comparison, open **Mitigations**, enter the ID and choose **Review inventory**. This works without a catalog and does not execute commands.
+
+![Inventory review remains available when the approved check catalog is empty](assets/console-mitigations.png)
+
+For recurring checks, open the advisory in **Threat intelligence → Review approved checks**. The catalog is empty by default; the check set and first test host controls appear only after a recipe is configured. A node administrator must review vendor guidance, determine applicability and supply the recipe in `node.toml`. Source references are operator-provided, not authenticated by AInguard. Use a new version for every edit. Only Linux agents reporting a boot ID support assurance today. Windows inventory and advisory assessments still work.
 
 This **fictional** verification-only example assumes a separately installed local health monitor. Do not deploy it as a PHP fix. The monitor must obtain a fresh response from the affected application pool under normal request handling, reject stale samples and publish only bounded, non-secret status. Do not expose `phpinfo()` or rely on CLI `php -i`. Check every affected FPM pool or Apache runtime, including overrides and restarted workers. A file hash or service PID alone cannot prove effective settings.
 
@@ -119,9 +161,3 @@ patch_checks = [
 - Optional automation requires `preflight` checks (same structure), paired single-command `apply` and `rollback` entries, and policies permitting those specific install/restart actions at both ends. Never relax policy for arbitrary shell text. For other changes use your normal change process, then **Verify now**. An operator requests each change and approves it separately in **Approvals**. An apply needs a passing preflight on that boot within 30 minutes and a verified temporary control on the canary for wider deployment. The existing dispatch limits still apply. Rollback is offered for recorded successful applications; recover partial failures manually. Recheck after either change. No automatic rollback or workaround removal.
 - Verification requires every step to complete on the same boot, exit zero, emit no stderr and match expected stdout after trimming surrounding ASCII spaces, tabs and line breaks. Truncation, dry runs, missing results, timeouts and policy failures never pass. An offline agent, reboot or evidence older than two check intervals cannot count as protected. A later failed check after a pass shows **drift**. Open **Evidence & timeline** to compare expectations with observations and export a snapshot (latest 500 steps, output previews). Reopen for fresh results. Optional **Explain** sends bounded evidence to the configured model and cannot change the verdict.
 - The scheduler checks once a minute. Pause cancels queued steps, not commands already sent. Resume returns to canary scope. Expiry or a changed recipe requires review; create a replacement plan. **Verify permanent fix** switches scheduled checks to the independent patch set. Verify the serving build, review workaround removal separately, and rerun checks after removal. **Verify now** switches back to temporary checks.
-
-## Findings
-
-Planner summaries are shown separately from operator records. A summary does not create or close a finding. Each operator finding has a title, severity, affected assets and evidence. Advance it through **Detected → Reviewed → Remediation pending → Verified → Resolved**, supplying evidence at each step. Verified means operator-attested, not independently checked by AInguard. Concurrent updates based on an old stage are rejected. Enable **Include resolved** to see closed findings.
-
-Findings and notes are stored as plain text in the node database, independent of agent and task retention. Do not enter credentials or sensitive output. All console operators share these records; there is no per-operator identity or automatic expiry. Saved selections and layout preferences live in local browser storage; connectivity and checkbox filters last for the browser tab.

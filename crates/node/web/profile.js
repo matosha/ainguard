@@ -9,12 +9,25 @@ function openAgentDetail(agent) {
   title.id = 'profile-title';
   const head = el('div','asset-head');
   const badges = el('div','tools');
-  head.append(title,badges);
+  const refresh=el('button','btn small','Refresh Context');
+  refresh.disabled=true;
+  refresh.title='Request fresh system and software data at check-in. Agent opt-ins still apply.';
+  head.append(title,badges,refresh);
   const navigation = el('div','tools profile-navigation');
   const notice = el('p','profile-notice','Loading asset…');
   const body = el('div','profile-body');
   const view = {id:agent.id,agent,tab:'Summary',body,title,badges,notice};
   activeProfile = view;
+  view.refresh=refresh;
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    try {
+      await api('/api/agents/'+view.id+'/refresh',{method:'POST'});
+      view.pending=true;
+      view.notice.textContent='Refresh queued · waiting for the agent to check in.';
+      setTimeout(()=>{if(activeProfile===view)refreshAssetProfile();},1500);
+    } catch(e){refresh.disabled=false;toast(e.message,'bad');}
+  };
   for (const tab of ['Summary','Software & ports','Activity','Commands','Planner context']) {
     const button = el('button','btn small',tab);
     button.type = 'button';
@@ -49,7 +62,21 @@ async function refreshAssetProfile() {
       el('span','',agent.connected?'Connected':'Offline'),el('span','mode '+agent.mode,agent.mode),
       el('span','agent-status st-'+agent.status,agent.status));
     view.notice.textContent = agent.last_seen_at ? 'Last check-in · ' + new Date(agent.last_seen_at).toLocaleString() : 'No check-ins recorded';
-    renderAssetProfile(view);
+    clearTimeout(view.timer);
+    const pending=agent.facts.refreshing;
+    view.refresh.disabled=pending||agent.status!=='active';
+    view.refresh.textContent=pending?'Refresh queued…':'Refresh Context';
+    if(pending){
+      view.notice.textContent+=' · Waiting for fresh inventory. Older agents may need an upgrade.';
+      view.timer=setTimeout(()=>{if(activeProfile===view&&!$('#asset-overlay').classList.contains('hidden'))refreshAssetProfile();},3500);
+    }else if(view.pending){
+      const disabled=[!agent.facts.system_profile&&'system profile',!agent.facts.software_inventory&&'software'].filter(Boolean);
+      view.notice.textContent+=disabled.length?' · Not reported: '+disabled.join(', ')+'. Check local opt-ins.':' · Context refreshed';
+    }
+    view.pending=pending;
+    view.badges.append(labelTools('asset',agent.id,agent.facts.labels));
+    if(view.tab==='Planner context')renderAssetContext(view);
+    else renderAssetProfile(view);
   } catch (e) {
     view.notice.textContent = 'Could not refresh this profile: ' + e.message;
   } finally { view.loading = false; }
@@ -198,7 +225,7 @@ function renderSoftware(view, data) {
 function renderAssetContext(view) {
   const a = view.agent;
   const facts = profileFacts('Planner assessment · not verified inventory',[
-    ['Context',a.context_statement || null],['Version',a.context_version],['Latest findings',a.latest_findings || null]
+    ['Context',a.context_statement || null],['Version',a.context_version],['Last planner summary',a.latest_findings || null]
   ]);
   view.body.replaceChildren(facts);
   const snapshot = a.facts?.software_inventory;

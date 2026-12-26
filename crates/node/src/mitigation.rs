@@ -154,7 +154,7 @@ pub async fn list(
     let plans:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(p)||jsonb_build_object('title',a.title,'patch',a.patch,'updated_at',a.updated_at,
         'targets',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.canary DESC,t.hostname) FROM mitigation_posture t WHERE t.plan=p.id))
         FROM mitigation_plans p JOIN advisory_summary a ON a.id=p.advisory
-        WHERE ($2='' OR strpos(lower(p.recipe||' '||p.advisory),lower($2))>0)
+        WHERE ($2='' OR strpos(lower(p.recipe||' '||p.advisory),lower($2))>0 OR lower($2)=ANY(p.labels))
         AND ($3::uuid IS NULL AND $4='' OR EXISTS (SELECT 1 FROM mitigation_posture m WHERE m.plan=p.id AND ($3 IS NULL OR m.agent_id=$3) AND ($4='' OR m.posture=$4)))
         ORDER BY p.created_at DESC,p.id LIMIT 11 OFFSET $1").bind(q.offset.max(0)).bind(q.search.trim()).bind(q.agent).bind(q.posture).fetch_all(&s.pool).await?;
     Ok(Json(

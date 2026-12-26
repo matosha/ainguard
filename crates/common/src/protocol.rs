@@ -128,6 +128,9 @@ impl SystemProfile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckinRequest {
+    /// Receipt for a fresh, locally enabled software snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed: Option<uuid::Uuid>,
     /// None opts out; Unchanged preserves the last separately measured snapshot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub software: Option<crate::software::Report>,
@@ -208,6 +211,9 @@ pub struct SessionCompletePayload {
 /// Fields present in every checkin response so the agent can resync.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckinCommon {
+    /// Coalesced inventory request. Never changes local collection permissions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<uuid::Uuid>,
     /// The agent's current enforcement mode as stored on the node.
     pub mode: Mode,
     /// Hash of the node's policy ruleset; agent warns on skew.

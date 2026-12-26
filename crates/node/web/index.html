@@ -34,7 +34,7 @@
 <a href="#usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg>Software usage</a>
 <a href="#advisories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></svg>Threat intelligence</a>
 <a href="#mitigations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Mitigations</a>
-<a href="#findings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 20H2z M12 9v4m0 3v1"/></svg>Findings</a>
+<a href="#labels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1"/></svg>Labels</a>
 <a href="#asks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 4-5m3 3h8M4 16l2 2 4-5m3 3h8"/></svg>Tasks</a>
 <a href="#approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6z M8 12l3 3 5-6"/></svg>Approvals<span id="pending"></span></a>
 <small>Automation</small><a href="#procedures"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3z M3 10h18M8 3v4m8-4v4"/></svg>Schedules</a>
@@ -57,29 +57,52 @@
     <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
   </section>
   <section class="workspace hidden" id="advisories-view">
-    <article><h2>Vulnerability inbox</h2><form class="tools" id="intel-query"><input id="intel-q" aria-label="Search advisory" placeholder="CVE, product or title"><select id="intel-filter" aria-label="Advisory filter"><option value="">All advisories</option><option value="relevant">Inventory matches</option><option value="review">Version rules need review</option><option value="critical">CVSS ≥ 9</option><option value="kev">Known exploited</option><option value="no_patch">No patch available</option><option value="unknown">Patch status unknown</option><option value="guidance">Guidance available</option><option value="unmapped">Needs mapping</option></select><button class="btn primary">Search</button></form>
+    <article><h2>Vulnerability inbox</h2><form class="tools" id="intel-query"><input id="intel-q" aria-label="Search advisory" placeholder="CVE, product, title or label"><select id="intel-filter" aria-label="Advisory filter"><option value="">All advisories</option><option value="relevant">Inventory matches</option><option value="review">Version rules need review</option><option value="critical">CVSS ≥ 9</option><option value="kev">Known exploited</option><option value="no_patch">No patch available</option><option value="unknown">Patch status unknown</option><option value="guidance">Guidance available</option><option value="unmapped">Needs mapping</option></select><button class="btn primary">Search</button></form>
     <p class="hint">Inventory matches first, then known exploitation, active use, severity and probability. A product match is not proof of vulnerability.</p>
     <details><summary>Sources &amp; import</summary><div id="intel-sources"></div><p class="hint">ENISA returns recent entries. CISA imports its full known-exploited catalog from cisagov/kev-data. Pausing stops future scheduled requests, not manual syncs or in-flight downloads.</p><details><summary>Sync history · latest 50</summary><div id="feed-history"></div></details><h3>Import historical documents</h3><input id="feed-file" type="file" accept=".json,.xml,.rss,.atom" aria-label="Load archive up to 1 MiB"><p class="hint">Load a file or paste one document (1 MiB, 5,000 IDs maximum). Use a distinct source name for each historical snapshot.</p><form id="intel-import" class="tools"><input required maxlength="80" placeholder="Source name" aria-label="Source name"><textarea required placeholder="Paste RSS, Atom, JSON or the ENISA exploited feed URL" aria-label="Advisory document"></textarea><label><input id="feed-archive" type="checkbox"> Historical · preserve current reports</label><button class="btn small">Import for review</button></form></details></article>
     <article id="intel-detail" class="hidden"></article>
     <article><div id="intel-list"></div><div class="tools"><button class="btn small" id="intel-prev">Previous</button><button class="btn small" id="intel-next">Next</button></div></article>
   </section>
   <section class="workspace hidden" id="mitigations-view">
-    <article><h2>Mitigation assurance</h2><p>Temporary protection is not a permanent fix. Only fresh, matching evidence from all mandatory checks counts.</p>
-      <details id="mitigation-start"><summary>Review a new plan</summary><form id="mitigation-form">
-        <div class="tools"><input required id="mitigation-id" aria-label="Advisory ID" placeholder="CVE or ADV ID"><select id="recipe" aria-label="Reviewed recipe" required></select></div>
-        <div id="recipe-info"></div><div id="mitigation-targets"></div>
-        <div class="tools"><label>Canary <select id="mitigation-canary" required></select></label><button class="btn primary">Start read-only checks</button></div>
+    <article><h2>Mitigation assurance</h2>
+      <p>Start with a CVE. Compare versions using existing inventory, or run a reviewed set of checks on selected hosts.</p>
+      <form class="tools" id="review-id">
+        <label>Advisory ID <input required id="mitigation-id" maxlength="96" placeholder="CVE-YYYY-NNNN"></label>
+        <button class="btn primary">Review inventory</button>
+      </form>
+      <p class="hint">Opens Threat intelligence. An unknown ID starts an unverified local review, not a confirmed vulnerability. No host commands run.</p>
+      <p id="no-recipe" class="hint hidden">No approved checks configured. Inventory review works without a recipe. To automate verification, an administrator must review the commands and expected results, add them to mitigation_catalog in node.toml and restart the node.</p>
+      <details id="mitigation-start" class="hidden"><summary>Run approved checks on hosts</summary><form id="mitigation-form">
+        <label class="tools">Reviewed check set <select id="recipe" required></select></label>
+        <div id="recipe-info"></div><strong>Choose hosts to check</strong><div id="mitigation-targets"></div>
+        <p class="hint">Choose one host to test first (the canary). Review its evidence before promoting checks to the other hosts. Temporary protection is not a permanent fix.</p>
+        <div class="tools"><label>First test host <select id="mitigation-canary" required></select></label><button class="btn primary">Start read-only checks</button></div>
       </form></details>
     </article>
-    <form class="tools" id="plan-filter"><input type="search" id="plan-search" placeholder="Advisory or recipe" aria-label="Search plans"><input id="plan-agent" placeholder="Asset UUID" aria-label="Filter by asset UUID"><select id="plan-posture" aria-label="Target posture"><option value="">All postures</option><option>drift</option><option>failed</option><option>unknown</option><option>unverified</option><option>stale</option><option>review due</option><option>pending</option><option>mitigated</option><option>permanent fix verified</option><option>paused</option><option>waiting for canary</option></select><button class="btn">Find campaigns</button><small>Matching campaigns show all targets for context.</small></form>
+    <form class="tools" id="plan-filter"><input type="search" id="plan-search" placeholder="Advisory, recipe or label" aria-label="Search plans"><input id="plan-agent" placeholder="Asset UUID" aria-label="Filter by asset UUID"><select id="plan-posture" aria-label="Target posture"><option value="">All postures</option><option>drift</option><option>failed</option><option>unknown</option><option>unverified</option><option>stale</option><option>review due</option><option>pending</option><option>mitigated</option><option>permanent fix verified</option><option>paused</option><option>waiting for canary</option></select><button class="btn">Find campaigns</button><small>Matching campaigns show all targets for context.</small></form>
     <div id="plans"></div><article id="proof" class="hidden"></article>
   </section>
   <section class="workspace hidden" id="usage-view">
-    <article><h2>Software usage</h2><p id="usage-info"></p>
-      <form class="tools" id="usage-search"><input aria-label="Search software usage" id="usage-q" placeholder="Asset, program or version"><select id="usage-state" aria-label="Usage state"><option value="">All states</option></select><button class="btn primary">Search</button></form>
-      <p class="hint">Enable software-inventory.enabled on the agent to start collecting evidence. A dormant candidate is not a security clearance.</p>
+    <article>
+      <h2>Software usage</h2>
+      <form class="tools" id="usage-search">
+        <select id="usage-field" aria-label="Search by"><option value="package">Package</option><option value="asset">Asset name</option><option value="version">Version</option></select>
+        <input type="search" aria-label="Search software usage" id="usage-q" maxlength="256" placeholder="Package starts with… e.g. apt" autocomplete="off">
+        <select id="usage-state" aria-label="Usage state"><option value="">All states</option></select>
+        <button class="btn primary" type="submit">Search</button>
+        <button class="btn ghost" type="reset">Clear</button>
+      </form>
+      <p class="hint" id="usage-info" role="status"></p>
+      <div id="usage-results" class="hidden">
+        <div class="usage-scroll" tabindex="0" role="region" aria-label="Software matches">
+          <table class="usage-table" aria-label="Software usage by asset">
+            <thead><tr><th>Asset name</th><th>Package</th><th>Version</th><th>Path</th><th>First reported</th><th>Last observed</th><th>Usage</th></tr></thead>
+            <tbody id="usage-list"></tbody>
+          </table>
+        </div>
+        <div class="tools" id="usage-pages"><button class="btn small" id="usage-prev">Previous</button><span id="usage-page"></span><button class="btn small" id="usage-next">Next</button></div>
+      </div>
     </article>
-    <article><div id="usage-list"></div><div class="tools"><button class="btn small" id="usage-prev">Previous</button><button class="btn small" id="usage-next">Next</button></div></article>
   </section>
   <section class="workspace hidden" id="health-view">
     <article id="traffic-detail" class="hidden">
@@ -151,7 +174,17 @@
       <small>Changes apply to future AI requests across this node, including ongoing sessions. Endpoints and credentials are managed on the node. Saving does not test inference.</small>
     </article>
     <article><h2>Console preferences</h2><label class="check"><input type="checkbox" id="compact"> Compact layout</label><p>Preferences and saved selections are local to this browser.</p><button id="reset-groups" class="btn">Clear saved selections</button></article><article><h2>Execution policy</h2><p id="policy"></p><div id="defaults"></div><p>Policy changes are managed on the node. Review each proposed operation before approval.</p></article></section>
-  <section class="workspace hidden" id="findings-view"><article><h2>Operator findings</h2><p>Record maintenance issues and their supporting evidence. Verification is an operator assessment.</p><form class="tools" id="record"><input id="issue" placeholder="Finding title" aria-label="Finding title" required maxlength="200"><select id="severity" aria-label="Severity"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select><input id="evidence" required maxlength="1000" placeholder="Affected assets and evidence" aria-label="Evidence"><button class="btn primary">Record finding</button></form></article><div class="tools"><input id="find-search" placeholder="Filter findings" aria-label="Filter findings"><label><input type="checkbox" id="include-resolved"> Include resolved</label></div><div id="issues"></div><article><h2>Planner summaries</h2><p>Latest nonempty session summaries, up to 50 agents. These are not verified findings.</p><div id="summaries"></div></article></section>
+  <section class="workspace hidden" id="labels-view">
+    <article><h2>Labels</h2><p>Group related objects across the fleet. Labels do not grant permissions or change task targets.</p>
+      <form class="tools" id="label-filter">
+        <input type="search" id="label-search" placeholder="Name, ID or label" aria-label="Search objects">
+        <input type="search" id="label-exact" placeholder="Exact label" aria-label="Exact label">
+        <select id="label-kind" aria-label="Object type"><option value="">All types</option><option value="asset">Assets</option><option value="task">Tasks</option><option value="schedule">Schedules</option><option value="advisory">Advisories</option><option value="plan">Mitigation plans</option><option value="step">Instructions</option><option value="session">Sessions</option><option value="key">Enrollment keys</option></select>
+        <button class="btn primary">Search</button>
+      </form>
+    </article>
+    <article id="label-results"></article>
+  </section>
   <section class="workspace hidden" id="task-view"><a href="#asks">← Task runs</a><article id="run"></article></section>
   <div class="ask-modal-overlay hidden" id="ask-modal-overlay">
     <div class="ask-modal">
@@ -202,7 +235,7 @@
     <div class="main-col">
       <div class="inventory-header">
         <h2>Fleet explorer</h2>
-        <div class="tools fleet-filters"><input id="inventory-search" type="search" aria-label="Search inventory" placeholder="Hostname prefix, IP or UUID" maxlength="256"><input id="fleet-package" type="search" maxlength="256" aria-label="Installed package" placeholder="Exact package name">
+        <div class="tools fleet-filters"><input id="inventory-search" type="search" aria-label="Search inventory" placeholder="Host prefix, IP, UUID or label" maxlength="256"><input id="fleet-package" type="search" maxlength="256" aria-label="Installed package" placeholder="Exact package name">
           <select id="connection" aria-label="Connectivity"><option value="">All connections</option><option>Connected</option><option>Offline</option></select>
           <select id="fleet-os" aria-label="Platform"><option value="">All platforms</option><option>linux</option><option>windows</option><option>macos</option><option>other</option></select>
           <select id="fleet-mode" aria-label="Mode"><option value="">All modes</option><option>monitor</option><option>passive</option><option>moderate</option><option>aggressive</option></select>
@@ -318,6 +351,7 @@
 <script src="/provider.js"></script>
 <script src="/monitoring.js"></script>
 <script src="/fleet.js"></script>
+<script src="/labels.js"></script>
 <script src="/console.js"></script>
 </body>
 </html>

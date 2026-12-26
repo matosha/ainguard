@@ -52,6 +52,7 @@ impl Manager {
                     name: name.into(),
                     version: version.into(),
                     publisher: String::new(),
+                    install_path: String::new(),
                     signals: Default::default(),
                     source: source.into(),
                 });

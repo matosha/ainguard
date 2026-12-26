@@ -22,11 +22,13 @@ use uuid::Uuid;
 
 mod console;
 mod fleet;
+mod labels;
 /// Procedures: CRUD + one-shot runs for user-defined recurring work, plus the
 /// cron scheduler pass. Child module so it can reuse the private fan-out and
 /// target-resolution helpers in this file.
 pub mod procedures_mod;
 mod providers;
+mod research;
 mod usage;
 
 /// Embedded SPA assets (index.html, style.css, app.js).
@@ -43,7 +45,7 @@ pub fn web_router(state: AppState) -> Router {
         .route("/fleet", get(fleet::hosts))
         .route("/fleet/groups", get(fleet::groups))
         .route("/fleet/resolve", post(fleet::resolve))
-        .route("/fleet/summaries", get(fleet::summaries))
+        .route("/agents/{id}/refresh", post(refresh_context))
         .route("/agents/{id}", get(agent_detail).delete(agent_delete))
         .route("/agents/{id}/impact", get(agent_impact))
         .route("/status", get(status))
@@ -78,8 +80,14 @@ pub fn web_router(state: AppState) -> Router {
             get(crate::intelligence::detail).put(crate::intelligence::map),
         )
         .route("/outcomes", get(console::outcomes))
-        .route("/findings", get(console::list).post(console::create))
-        .route("/findings/{id}", post(console::advance))
+        .route("/labels", get(labels::list))
+        .route("/labels/{kind}/{id}", axum::routing::put(labels::save))
+        .route("/advisories/{id}/review", post(research::review))
+        .route(
+            "/advisories/{id}/context",
+            axum::routing::put(research::save),
+        )
+        .route("/advisories/{id}/research", post(research::research))
         .route("/approvals", get(approvals))
         .route("/approvals/count", get(approval_count))
         .route("/approvals/{id}/approve", post(approval_approve))
@@ -1337,6 +1345,8 @@ async fn agent_impact(
 
 #[derive(Serialize, FromRow)]
 struct ProfileFacts {
+    labels: Vec<String>,
+    refreshing: bool,
     enrolled_at: DateTime<Utc>,
     agent_uptime_secs: Option<i64>,
     host_uptime_secs: Option<i64>,
@@ -1361,6 +1371,39 @@ struct AgentDetail {
     facts: ProfileFacts,
     traffic: Option<crate::traffic::Reading>,
     activity: Vec<AssetEvent>,
+}
+
+async fn refresh_context(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query(
+        "UPDATE agents SET context_refresh=gen_random_uuid()
+        WHERE id=$1 AND status='active' AND context_refresh IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if row.rows_affected() == 0 {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "refresh",
+            "Refresh already pending or asset inactive.",
+        ));
+    }
+    crate::db::audit_tx(
+        &mut tx,
+        "operator",
+        Some(id),
+        None,
+        None,
+        "context.requested",
+        serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn agent_detail(
@@ -1421,7 +1464,7 @@ async fn agent_detail(
     };
     // Do not send detailed hardware or activity for the entire fleet on each poll.
     let facts = sqlx::query_as::<_,ProfileFacts>(
-        "SELECT a.created_at AS enrolled_at,a.agent_uptime_secs,a.host_uptime_secs,a.system_profile,a.software_inventory,
+        "SELECT a.labels,a.context_refresh IS NOT NULL AS refreshing,a.created_at AS enrolled_at,a.agent_uptime_secs,a.host_uptime_secs,a.system_profile,a.software_inventory,
                 totals.completed,totals.failed,totals.awaiting_approval
          FROM agents a CROSS JOIN LATERAL (
             SELECT count(*) FILTER(WHERE status='completed') AS completed,

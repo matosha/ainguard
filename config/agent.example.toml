@@ -37,8 +37,8 @@ enroll_url = "https://node.example.com:8444"
 # Node-assigned identity. Absent until enrollment succeeds.
 agent_id = "00000000-0000-0000-0000-000000000000"
 
-# Mode assigned at enrollment: monitor (default) | passive | moderate | aggressive.
-mode = "monitor"
+# Mode assigned at enrollment: monitor | passive | moderate (default) | aggressive.
+mode = "moderate"
 
 # Idle polling interval, advertised by the node at enrollment.
 poll_interval_secs = 300

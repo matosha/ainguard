@@ -1,5 +1,5 @@
 //! Bounded reads for the fleet explorer and the independent remote pickers.
-//! No planner frames, findings or inventory documents on this path.
+//! No planner frames or inventory documents on this path.
 use super::*;
 #[cfg(test)]
 mod tests;
@@ -32,7 +32,7 @@ fn bad() -> ApiError {
 // Both the group counts and host list use the very same predicate. Small,
 // finite OS buckets avoid grouping on arbitrary client-provided strings.
 const MATCHES: &str = r#"WITH matches AS NOT MATERIALIZED (
-    SELECT a.id,a.hostname,a.last_ip,a.os,a.status,a.mode,a.agent_version,a.last_seen_at,
+    SELECT a.id,a.hostname,a.last_ip,a.os,a.status,a.mode,a.agent_version,a.last_seen_at,a.labels,
         f.distribution,f.release,k.coverage,k.connected,k.platform
     FROM agents a LEFT JOIN fleet_inventory f ON f.agent_id=a.id
     CROSS JOIN LATERAL (SELECT
@@ -42,7 +42,7 @@ const MATCHES: &str = r#"WITH matches AS NOT MATERIALIZED (
              WHEN f.collected_at IS NULL OR f.collected_at NOT BETWEEN now()-interval '24 hours' AND now()+interval '5 minutes'
                OR a.last_seen_at IS NULL OR a.last_seen_at<now()-interval '24 hours' THEN 'stale'
              WHEN f.partial IS DISTINCT FROM false THEN 'partial' ELSE 'complete' END AS coverage) k
-    WHERE ($2='' OR lower(a.hostname) COLLATE "C" LIKE lower($2) || '%' ESCAPE '\' OR a.last_ip=$3 OR a.id=$4)
+    WHERE ($2='' OR lower(a.hostname) COLLATE "C" LIKE lower($2) || '%' ESCAPE '\' OR a.last_ip=$3 OR a.id=$4 OR lower($3)=ANY(a.labels))
       AND ($5='' OR k.platform=$5) AND ($6='' OR a.mode=$6) AND ($7='' OR a.status=$7)
       AND ($8='' OR k.coverage=$8) AND ($9='' OR k.connected=($9='Connected'))
       AND (NOT $10 OR (a.status='active' AND a.mode<>'monitor'))
@@ -178,9 +178,5 @@ pub(super) async fn resolve(
     }
     let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'hostname',hostname,'last_ip',last_ip,'mode',mode,'status',status,'os',os) FROM agents WHERE id=ANY($1) ORDER BY hostname,id")
         .bind(input.ids).fetch_all(&s.pool).await?;
-    Ok(Json(rows))
-}
-pub(super) async fn summaries(State(s): State<AppState>) -> Result<Json<Vec<Value>>, ApiError> {
-    let rows=sqlx::query_scalar("SELECT jsonb_build_object('id',a.id,'hostname',a.hostname,'latest_findings',left(s.summary,2000)) FROM sessions s JOIN agents a ON a.id=s.agent_id WHERE s.summary<>'' AND s.id=(SELECT x.id FROM sessions x WHERE x.agent_id=s.agent_id AND x.summary<>'' ORDER BY x.started_at DESC,x.id LIMIT 1) ORDER BY s.started_at DESC,s.id LIMIT 50").fetch_all(&s.pool).await?;
     Ok(Json(rows))
 }

@@ -7,38 +7,76 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 mod linux;
 
-pub struct Reporter(Arc<Mutex<Option<Inventory>>>);
+use tokio::sync::watch;
+use uuid::Uuid;
+
+#[derive(Default)]
+struct Pending {
+    data: Option<Inventory>,
+    receipt: Option<Uuid>,
+}
+pub struct Reporter {
+    pending: Arc<Mutex<Pending>>,
+    trigger: watch::Sender<Option<Uuid>>,
+}
 impl Reporter {
-    pub fn start() -> Self {
-        let pending = Arc::new(Mutex::new(None));
+    pub fn start(include_paths: bool) -> Self {
+        let pending = Arc::new(Mutex::new(Pending::default()));
         let slot = Arc::clone(&pending);
+        let (trigger, mut requests) = watch::channel(None);
         tokio::spawn(async move {
             loop {
+                // Capture before sampling: an in-flight collection cannot
+                // acknowledge a request that arrived after it started.
+                let receipt = *requests.borrow_and_update();
                 let mut data = collect().await;
                 data.collected_at = chrono::Utc::now();
+                for app in &mut data.programs {
+                    if !include_paths
+                        || app.install_path.len() > 256
+                        || app.install_path.chars().any(char::is_control)
+                    {
+                        app.install_path.clear();
+                    }
+                }
                 bound(&mut data);
-                *slot.lock().unwrap() = Some(data);
-                tokio::time::sleep(Duration::from_secs(600)).await;
+                *slot.lock().unwrap() = Pending {
+                    data: Some(data),
+                    receipt,
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(600)) => (),
+                    changed = requests.changed() => if changed.is_err() { break; },
+                }
             }
         });
-        Self(pending)
+        Self { pending, trigger }
     }
-    pub fn report(&self) -> Report {
-        self.0
-            .lock()
-            .unwrap()
-            .clone()
-            .map(Report::Snapshot)
-            .unwrap_or(Report::Unchanged)
+    pub fn refresh(&self, id: Uuid) {
+        self.trigger.send_if_modified(|current| {
+            if *current == Some(id) {
+                return false;
+            }
+            *current = Some(id);
+            true
+        });
+    }
+    pub fn report(&self) -> (Report, Option<Uuid>) {
+        let slot = self.pending.lock().unwrap();
+        match &slot.data {
+            Some(data) => (Report::Snapshot(data.clone()), slot.receipt),
+            None => (Report::Unchanged, None),
+        }
     }
     pub fn ack(&self, report: &Report) {
         if let Report::Snapshot(sent) = report {
-            let mut slot = self.0.lock().unwrap();
+            let mut slot = self.pending.lock().unwrap();
             if slot
+                .data
                 .as_ref()
                 .is_some_and(|s| s.collected_at == sent.collected_at)
             {
-                *slot = None;
+                slot.data = None;
             }
         }
     }
@@ -114,16 +152,30 @@ mod tests {
                 version: "1".into(),
                 source: "dpkg".into(),
                 publisher: "x".repeat(150),
+                install_path: String::new(),
                 signals: Default::default(),
             });
         }
         bound(&mut data);
         assert!(data.valid() && data.partial);
-        let reporter = Reporter(Arc::new(Mutex::new(Some(data))));
-        let first = reporter.report();
-        assert!(matches!(reporter.report(), Report::Snapshot(_)));
+        let (trigger, mut rx) = watch::channel(None);
+        let id = Uuid::new_v4();
+        let reporter = Reporter {
+            pending: Arc::new(Mutex::new(Pending {
+                data: Some(data),
+                receipt: Some(id),
+            })),
+            trigger,
+        };
+        reporter.refresh(id);
+        assert_eq!(*rx.borrow_and_update(), Some(id));
+        reporter.refresh(id);
+        assert!(!rx.has_changed().unwrap());
+        let (first, receipt) = reporter.report();
+        assert_eq!(receipt, Some(id));
+        assert!(matches!(reporter.report().0, Report::Snapshot(_)));
         reporter.ack(&first);
-        assert!(matches!(reporter.report(), Report::Unchanged));
+        assert!(matches!(reporter.report(), (Report::Unchanged, None)));
     }
     #[cfg(windows)]
     #[tokio::test]

@@ -484,7 +484,7 @@ is that an unrecognised command is an operator's decision by default, never an a
 
 ### The mode matrix
 
-Monitor is the enrollment default. The node returns idle responses and the shared policy denies remote instructions. The matrix below applies to the three opt-in execution modes.
+New CLI keys default to Moderate. For Monitor agents the node returns idle responses and the shared policy denies remote instructions. The matrix below applies to execution modes.
 
 Each agent is assigned a mode at the moment its binding key is generated, and it is bound for life
 until an operator changes it with `agents set-mode`.
@@ -655,7 +655,7 @@ rather than Postgres `ENUM` types — the header of `0001_init.sql` gives the re
 | `instructions` | One planned shell command | `seq` per session (UNIQUE with `session_id`), `llm_risk` vs `effective_risk`, `status` (9 values), `idempotency_key`, `timeout_secs`, `leash_secs`, `expect_reboot`, `policy_rule`, `decided_by`/`decided_at`/`decision_note`, `ask_id`. |
 | `instruction_results` | One result per instruction | **PRIMARY KEY on `instruction_id`** — that is the idempotency. `exit_code`, `timed_out`, `stdout`/`stderr`, `truncated`, `reboot_initiated`, `policy_rejected`, `duration_ms`, `agent_boot_id`. |
 | `audit_log` | State changes only | `actor` (`node`/`operator`/`policy`/`llm`/`agent:<uuid>`), nullable `agent_id`/`session_id`/`instruction_id`, `event`, `detail jsonb`. |
-| `console_findings` | Operator assessments | Evidence, severity, stage and transition notes; separate from instruction retention. |
+| `label_directory` | Cross-object search | View over the labels held by each object. |
 | `procedures` | Scheduled work | UTC expression, scope, enabled state and last run. |
 | `asks` | Operator questions and probes | `question` (renamed from `command` in `0003`), `target ∈ all, selected`, `kind ∈ ask, probe`, `status`. |
 
@@ -843,10 +843,13 @@ mTLS — it is the operator surface, not the agent surface.
 
 ### What it shows
 
-The [operations console](operations-console.md) uses hash navigation and polls the current workspace every five seconds while visible. The node embeds the WebP logo from the repository root alongside the SPA assets.
+The [operations console](operations-console.md) uses hash navigation and polls the current workspace every 15 seconds while visible unless an asset drawer is open. Software usage only queries on an explicit search or page change. The node embeds the WebP logo from the repository root alongside the SPA assets.
 
-- **Overview** — connection counts, open findings, pending decisions and recent steps.
-- **Findings** — operator evidence, separate from planner-generated summaries. Stage changes check the expected previous stage to reject stale decisions.
+- **Overview** — connection counts, inventory coverage, pending decisions and recent steps.
+- **Labels** — searchable groups across eight object types. Label edits compare the previous set to reject stale updates.
+- **Software usage** — case-insensitive prefix lookup on one indexed field, with 100 results and one lookahead row. The next cursor binds the last ordered key to the submitted filters. Opt-in package paths are excluded from planner summaries.
+- **Threat intelligence** — operator notes and optional external drafts. Research sends a validated public ID and a fixed prompt to Parallel, not inventory or operator text. Only reviewed mappings participate in version comparisons.
+- **Mitigations** — inventory review works without a recipe. Executable verification steps come from the node’s approved catalog.
 - **Schedules** — UTC schedules and target scopes.
 - **Node health** and **Settings** — observed service reads, outcomes and local preferences.
 
@@ -874,10 +877,12 @@ The [operations console](operations-console.md) uses hash navigation and polls t
 
 ### JSON API
 
-`GET /api/overview`, `GET /api/outcomes`, `GET|POST /api/findings`, `POST /api/findings/{id}`,
+`GET /api/overview`, `GET /api/outcomes`, `GET /api/labels`, `PUT /api/labels/{kind}/{id}`,
 `GET|POST /api/procedures`, `GET|PUT|DELETE /api/procedures/{id}`, `POST /api/procedures/{id}/run`,
 `GET /api/agents`, `DELETE /api/agents/{id}` (retire; `?purge=true` to hard-delete),
-`GET /api/agents/{id}/impact`, `GET /api/status` (fleet pause state, for the banner),
+`GET /api/agents/{id}/impact`, `POST /api/agents/{id}/refresh`, `GET /api/usage`,
+`POST /api/advisories/{id}/review`, `PUT /api/advisories/{id}/context`, `POST /api/advisories/{id}/research`,
+`GET /api/status` (fleet pause state, for the banner),
 `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `POST /api/approvals/{id}/reject`,
 `GET /api/history`, `POST /api/ask`, `POST /api/probe`, `GET /api/asks`, `GET /api/asks/{id}`.
 

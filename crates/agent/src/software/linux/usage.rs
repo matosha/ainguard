@@ -1,4 +1,4 @@
-//! Local package associations only. Do not send paths, task contents or process arguments.
+//! Local associations. Only package-owned bin entries are eligible for optional path reporting.
 use super::*;
 
 fn canonical(path: &str) -> &str {
@@ -136,6 +136,15 @@ pub(super) fn observe(data: &mut Inventory) {
             let path = canonical(f);
             if path.starts_with("/bin/") || path.starts_with("/sbin/") {
                 signals.insert(Signal::Tracked);
+                // Prefer the package's namesake, e.g. /usr/bin/apt, otherwise
+                // retain the first direct bin entry listed by dpkg.
+                let bin = path.rsplit('/').next().unwrap_or_default();
+                if safe_package(bin)
+                    && path.matches('/').count() == 2
+                    && (app.install_path.is_empty() || app.name.split(':').next() == Some(bin))
+                {
+                    app.install_path = f.to_owned();
+                }
             }
             if running.contains(path) {
                 signals.insert(Signal::Running);

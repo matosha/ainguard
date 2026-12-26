@@ -619,60 +619,79 @@ function renderAskDetailInto(box, ask) {
   }
 
   const cards = el("div", "host-cards");
-  const dupes = duplicateHostnames();
-
+  const groups = new Map(), names = new Map();
   for (const t of ask.targets) {
-    const card = el("div", "host-card");
-    const headRow = el("div", "host-card-head");
-    // The detail payload carries only agent_id; the IP and context statement
-    // live on the agents list, so look them up (and render nothing if the
-    // agent has since been unlinked).
-    const agent = agentById(t.agent_id);
-    const name = el("span", "host-name");
-    name.appendChild(document.createTextNode(t.hostname));
-    if (dupes.has(t.hostname)) {
-      name.appendChild(el("span", "agent-sid", `#${t.agent_id.slice(0, 8)}`));
+    if (!groups.has(t.agent_id)) {
+      groups.set(t.agent_id, []);
+      names.set(t.hostname, (names.get(t.hostname) || 0) + 1);
     }
-    if (agent && agent.last_ip) {
-      name.appendChild(el("span", "host-name-ip", ` · ip ${agent.last_ip}`));
-    }
-    headRow.appendChild(name);
-    headRow.appendChild(el("span", "chip-status st-" + t.status, t.status));
-    if (t.command) {
-      const cmdWrap = el("span", "host-cmd-wrap");
-      cmdWrap.appendChild(el("span", "host-cmd", "$ " + t.command));
-      const cmdCopy = el("button", "btn ghost small copy-btn", "copy");
-      cmdCopy.type = "button";
-      cmdCopy.title = "Copy this command";
-      cmdCopy.setAttribute("aria-label", cmdCopy.title);
-      cmdCopy.addEventListener("click", () => copyText(t.command, cmdCopy));
-      cmdWrap.appendChild(cmdCopy);
-      headRow.appendChild(cmdWrap);
-    }
-    const sub = [];
-    if (!t.fresh_session && t.status === "pending") sub.push("queued behind current work");
-    if (t.exit_code != null) sub.push(`exit ${t.exit_code}`);
-    if (t.duration_ms != null) sub.push(fmtDur(t.duration_ms));
-    if (t.timed_out) sub.push("timed out");
-    if (t.dispatched_at) sub.push(`dispatched ${fmtWhen(t.dispatched_at)}`);
-    headRow.appendChild(el("span", "host-sub", sub.join(" · ")));
-    card.appendChild(headRow);
-
-    if (agent && agent.context_statement) {
-      card.appendChild(el("div", "host-ctx", agent.context_statement));
-    }
-
-    if (t.verification) {
-      const verdict = el("div", "task-verdict");
-      verdict.append(verificationBadge(t), el("span", "", t.verification_note || ""));
-      card.append(verdict);
-    }
-    const failure = failureReason(t);
-    if (failure && t.verification !== "expected") card.append(el("div", "failure-reason", "Execution failure: " + failure));
-    card.append(resultOutput(t));
-    cards.appendChild(card);
+    groups.get(t.agent_id).push(t);
   }
-  box.appendChild(cards);
+  for (const [id, steps] of groups) {
+    const first = steps[0], agent = agentById(id);
+    const card = el("section", "host-card");
+    const header = el("div", "host-card-head");
+    const name = el("strong", "host-name", first.hostname || id);
+    name.title = id;
+    if (names.get(first.hostname) > 1) name.append(" · " + id.slice(0,8));
+    if (agent?.last_ip) name.append(el("span","host-name-ip"," · "+agent.last_ip));
+    header.append(name, steps.length === 1 ? stepTiming(first) : el("span","host-sub",steps.length+" steps"));
+    card.append(header);
+    steps.forEach((t,index) => {
+      const step = el("div","task-step");
+      if (steps.length > 1) {
+        const heading = el("div","step-head");
+        heading.append(el("strong","","Step "+(index+1)),stepTiming(t));
+        step.append(heading);
+      }
+
+      const verdict = el("div","task-verdict");
+      verdict.append(el("span","task-key","State"),
+        el("span","chip-status st-"+t.status,t.status.replaceAll("_"," ")),
+        el("span","task-key","Verification"),
+        t.verification ? verificationBadge(t) : el("span","hint","Not requested"));
+      step.append(verdict);
+      if (t.verification_note) step.append(el("div","task-reason","Reason: "+t.verification_note));
+      const failure = failureReason(t);
+      if (failure && t.verification !== "expected") step.append(el("div","failure-reason","Execution failure: "+failure));
+
+      const command = el("div","step-field");
+      const content = el("div","step-command");
+      content.append(el("code","host-cmd",t.command || "No command issued"));
+      if (t.command) {
+        const copy = el("button","btn ghost small copy-btn","Copy");
+        copy.type = "button";
+        copy.setAttribute("aria-label","Copy command for "+first.hostname);
+        copy.onclick = () => copyText(t.command,copy);
+        content.append(copy);
+      }
+      command.append(el("span","task-key","Command"),content);
+      const output = el("div","step-field");
+      output.append(el("span","task-key","Output"),resultOutput(t));
+      step.append(command,output);
+      card.append(step);
+    });
+    if (agent?.context_statement) {
+      const context=el("details","host-ctx");
+      context.append(el("summary","","Asset context"),el("p","",agent.context_statement));
+      card.append(context);
+    }
+    cards.append(card);
+  }
+  box.append(cards);
+}
+
+function stepTiming(t) {
+  const values = [];
+  if (!t.fresh_session && t.status === "pending") values.push("Queued behind current work");
+  const stamp=t.dispatched_at || t.created_at;
+  if (stamp) values.push((t.dispatched_at ? "Dispatched " : "Created ")+new Date(stamp).toLocaleString());
+  if (t.duration_ms != null) values.push(fmtDur(t.duration_ms));
+  if (t.exit_code != null) values.push("Exit "+t.exit_code);
+  if (t.timed_out) values.push("Timed out");
+  const info=el("span","host-sub",values.join(" · "));
+  if(t.completed_at) info.title="Completed "+new Date(t.completed_at).toLocaleString();
+  return info;
 }
 
 /* --------------------------------------------------------------- processes */
@@ -995,6 +1014,7 @@ function renderProcedures() {
     const head = el("div", "proc-head");
     head.appendChild(el("span", "chip-status kind-" + p.kind, p.kind));
     head.appendChild(el("span", "proc-name", p.name));
+    head.append(labelShortcut('schedule',p.id));
     head.appendChild(el("span", "proc-cron", p.cron_expr === "0 * * * *" ? "Hourly · UTC" : p.cron_expr + " UTC"));
     head.appendChild(
       el("span", "proc-on-tag" + (p.enabled ? "" : " off"), p.enabled ? "on" : "paused")
@@ -1315,7 +1335,7 @@ function renderInventory() {
     host.appendChild(el('span','agent-sid',`#${a.id.slice(0,8)}`));
     main.appendChild(host);
 
-    const meta = [a.status, a.connected ? 'connected' : 'offline', a.distribution ? `${a.distribution} ${a.release}` : a.os, a.last_ip,'Inventory: '+a.coverage].filter(Boolean);
+    const meta = [a.status, a.connected ? 'connected' : 'offline', a.distribution ? `${a.distribution} ${a.release}` : a.os, a.last_ip,'Inventory: '+a.coverage,...(a.labels||[]).map(l=>'#'+l)].filter(Boolean);
     if (a.mode === "monitor") meta.push("Inventory only · tasks disabled");
     if (a.session) meta.push("Session: " + a.session.phase);
     if (a.context_statement) meta.push(a.context_statement);
