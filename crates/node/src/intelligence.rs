@@ -1,5 +1,6 @@
 //! Inbound advisory data only. Sources are administrator-configured HTTPS
 //! endpoints. Neither an advisory nor a model output authorizes execution.
+mod applicability;
 pub mod feeds;
 mod parse;
 pub use feeds::spawn;
@@ -158,11 +159,13 @@ pub async fn list(
     State(s): State<AppState>,
     Query(q): Query<Filter>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t) FROM (SELECT a.*,m.matched,m.active FROM advisory_summary a
+    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t) FROM (SELECT a.*,m.matched,m.active, jsonb_array_length(c.version_rules) AS rule_count,
+        (c.version_rules<>'[]' AND (NOT c.rules_current OR c.reviewed_at<=now()-interval '30 days')) AS review_due
+        FROM advisory_summary a JOIN advisory_cases c ON c.id=a.id
         CROSS JOIN LATERAL (SELECT count(DISTINCT u.agent_id) AS matched, count(DISTINCT u.agent_id) FILTER(WHERE usage_state(u,$4)='active') AS active
-            FROM software_usage u JOIN agents h ON h.id=u.agent_id WHERE h.status='active' AND u.present AND lower(u.name)=lower(a.product)) m
+            FROM software_usage u JOIN agents h ON h.id=u.agent_id WHERE h.status='active' AND u.present AND (lower(u.name)=lower(a.product) OR inventory_product(u.source,u.name)=lower(a.product))) m
         WHERE strpos(lower(a.id||' '||a.title||' '||COALESCE(a.product,'')),lower($1))>0
-        AND CASE $2 WHEN 'relevant' THEN m.matched>0 WHEN 'kev' THEN a.kev WHEN 'critical' THEN a.cvss>=9 WHEN 'no_patch' THEN a.patch='unavailable' WHEN 'unknown' THEN a.patch='unknown' WHEN 'guidance' THEN a.guidance WHEN 'unmapped' THEN a.product IS NULL ELSE true END
+        AND CASE $2 WHEN 'review' THEN c.version_rules<>'[]' AND (NOT c.rules_current OR c.reviewed_at<=now()-interval '30 days') WHEN 'relevant' THEN m.matched>0 WHEN 'kev' THEN a.kev WHEN 'critical' THEN a.cvss>=9 WHEN 'no_patch' THEN a.patch='unavailable' WHEN 'unknown' THEN a.patch='unknown' WHEN 'guidance' THEN a.guidance WHEN 'unmapped' THEN a.product IS NULL ELSE true END
         ORDER BY (m.matched>0) DESC, a.kev DESC, (m.active>0) DESC, a.cvss DESC NULLS LAST, a.epss DESC NULLS LAST,a.updated_at DESC,a.id LIMIT 51 OFFSET $3) t")
         .bind(q.search.trim()).bind(q.filter).bind(q.offset.max(0)).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).fetch_all(&s.pool).await?;
     let sources: Vec<Value> =
@@ -178,23 +181,31 @@ pub async fn detail(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let case: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM advisory_summary s WHERE id=$1")
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let case: Value = sqlx::query_scalar("SELECT to_jsonb(s)||jsonb_build_object('rules',c.version_rules,'generation',c.generation,
+        'current',c.rules_current AND c.reviewed_at>now()-interval '30 days') FROM advisory_summary s JOIN advisory_cases c USING(id) WHERE s.id=$1")
         .bind(&id)
-        .fetch_optional(&s.pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| invalid("Unknown advisory"))?;
-    let reports:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(h) FROM advisory_history h WHERE advisory=$1 ORDER BY revision DESC LIMIT 50").bind(&id).fetch_all(&s.pool).await?;
-    let assets:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t) FROM (
-        SELECT a.id,a.hostname,a.last_seen_at,u.name,u.version,u.observed,u.signals,usage_state(u,$2) AS usage,
+    let reports:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(h) FROM advisory_history h WHERE advisory=$1 ORDER BY revision DESC LIMIT 50").bind(&id).fetch_all(&mut *tx).await?;
+    let mut assets:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(t)||jsonb_build_object('eligible',t.assessment IS NULL) FROM (
+        SELECT a.id,a.hostname,a.os,a.software_inventory->'distribution' AS distribution,a.last_seen_at,u.source,u.name,u.version,u.observed,u.signals,usage_state(u,$2) AS usage,
         CASE WHEN c.product IS NULL THEN 'Needs product mapping'
-             WHEN a.software_inventory IS NULL OR a.last_seen_at IS NULL OR a.last_seen_at<now()-interval '24 hours' OR (a.software_inventory->>'collected_at')::timestamptz < now()-interval '24 hours' THEN 'Unknown / stale'
-             WHEN u.name IS NULL THEN CASE WHEN (a.software_inventory->>'partial')::boolean THEN 'Unknown / incomplete' ELSE 'Not observed' END
+             WHEN a.software_inventory IS NULL OR a.last_seen_at IS NULL OR a.last_seen_at<now()-interval '24 hours'
+               OR a.software_inventory->>'collected_at' IS NULL OR (a.software_inventory->>'collected_at')::timestamptz NOT BETWEEN now()-interval '24 hours' AND now()+interval '5 minutes' THEN 'Unknown / stale'
+             WHEN (a.software_inventory->>'partial')::boolean IS DISTINCT FROM false THEN 'Unknown / incomplete'
+             WHEN u.name IS NULL THEN 'Not observed'
              WHEN u.observed<now()-interval '24 hours' THEN 'Unknown / stale'
-             WHEN NULLIF(c.version,'') IS NULL THEN 'Potential match'
-             WHEN u.version=c.version THEN 'Exact version match' ELSE 'Other version · review' END AS assessment
-        FROM agents a JOIN advisory_summary c ON c.id=$1 LEFT JOIN software_usage u ON u.agent_id=a.id AND u.present AND lower(u.name)=lower(c.product)
+             WHEN NULLIF(u.version,'') IS NULL THEN 'Unknown · missing package version' END AS assessment
+        FROM agents a JOIN advisory_summary c ON c.id=$1 LEFT JOIN software_usage u ON u.agent_id=a.id AND u.present AND (lower(u.name)=lower(c.product) OR inventory_product(u.source,u.name)=lower(c.product))
         WHERE a.status='active' ORDER BY u.name NULLS LAST,a.hostname,a.id) t")
-        .bind(&id).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).fetch_all(&s.pool).await?;
+        .bind(&id).bind(s.config.usage_dormancy_days.clamp(1,365) as i32).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    applicability::assess(&case, &mut assets)?;
     Ok(Json(
         json!({"advisory":case,"revisions":reports,"assets":assets}),
     ))
@@ -203,6 +214,9 @@ pub async fn detail(
 pub struct Mapping {
     product: String,
     version: String,
+    #[serde(default)]
+    rules: Vec<applicability::Rule>,
+    generation: Option<i64>,
 }
 pub async fn map(
     State(s): State<AppState>,
@@ -215,9 +229,18 @@ pub async fn map(
         ));
     }
     let mut tx = s.pool.begin().await?;
-    let changed=sqlx::query("UPDATE advisory_cases SET product_override=$2,version_override=$3,reviewed_at=now() WHERE id=$1").bind(&id).bind(m.product.trim()).bind(m.version.trim()).execute(&mut *tx).await?;
+    applicability::validate(&m.rules)?;
+    if !m.rules.is_empty() && (m.generation.is_none() || !m.version.trim().is_empty()) {
+        return Err(invalid(
+            "Use either one literal version or reviewed ranges. Reload the latest advisory first.",
+        ));
+    }
+    let changed=sqlx::query("UPDATE advisory_cases SET product_override=$2,version_override=$3,reviewed_at=now(),version_rules=$4,rules_current=true,generation=generation+1 WHERE id=$1 AND (generation=$5 OR ($5 IS NULL AND version_rules='[]'))")
+        .bind(&id).bind(m.product.trim()).bind(m.version.trim()).bind(json!(m.rules)).bind(m.generation).execute(&mut *tx).await?;
     if changed.rows_affected() != 1 {
-        return Err(invalid("Unknown advisory"));
+        return Err(invalid(
+            "Unknown or revised advisory. Reload before saving.",
+        ));
     }
     crate::db::audit_tx(
         &mut tx,
@@ -226,7 +249,7 @@ pub async fn map(
         None,
         None,
         "advisory.mapping",
-        json!({"advisory":id,"product":m.product,"version":m.version}),
+        json!({"advisory":id,"product":m.product,"version":m.version,"rules":m.rules,"generation":m.generation}),
     )
     .await?;
     tx.commit().await?;

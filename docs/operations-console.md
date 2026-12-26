@@ -1,6 +1,6 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0020_feed_sync.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0021_applicability.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 
@@ -73,7 +73,14 @@ Supported inputs: RSS items, Atom entries, CISA KEV JSON, NVD 2.0 vulnerability 
 
 Use a CVE or stable `ADV-` ID. Entries without CVEs get a source-scoped ID based on GUID, link or title. Imports keep the first item per ID per document. New revisions replace only that source's record; the console shows the latest 50 revisions. A missing patch field is **unknown**. CVSS uses the maximum current source score; EPSS uses the latest supplied score. The inbox prioritizes matched applications, known exploitation and active usage without changing published severity.
 
-Map a product to an exact inventory name (case insensitive) and optional literal version. **Reassess inventory** reads the latest observations without running commands. No CPE expansion, version range evaluation or vendor backport inference is performed. Inspect per-asset evidence before concluding applicability. Nothing in an advisory authorizes an action or goes into a command.
+### Review package applicability
+
+Map the advisory to the installed binary package name, not necessarily the vendor’s source package name. Matching ignores case and accepts Debian multiarch suffixes (for example `example` matches `example:amd64`). Use a literal version for candidate matching or expand **Vendor version ranges** and choose **Add release rule**. Check the original vendor notice before confirming. Enter a public HTTPS bulletin URL without secrets; it is recorded in the audit log, not fetched or independently validated. **Reassess inventory** reads the latest observations without running commands.
+
+- Debian and Ubuntu: record the exact numeric OS release and its first fixed package build including epoch and downstream security revision. Use the vendor’s backport threshold, **not** the upstream project release. For example, with a fictional Ubuntu 22.04 threshold `1:2.0-1ubuntu0.10`, `1:2.0-1ubuntu0.9` is below the fix; Ubuntu 24.04 requires its own separate rule. New opt-in Linux agents read `ID` and `VERSION_ID` from `/etc/os-release` alongside package inventory. Missing release, unsupported distribution or mismatched package source stays unknown.
+- Windows: select SemVer only when the vendor explicitly uses semantic versions. Registry and Get-Package entries are supported. Four-component build numbers are not SemVer and remain unknown.
+- Each rule covers `[introduced, fixed)`; omit introduced only if all earlier builds are in scope. Up to 16 different release scopes are supported per mapping, one continuous range per scope. The node does not infer rules from untrusted feed text, resolve CPEs or support RPM ordering. A changed source report or 30-day review expiry requires review before reuse. Open **Version rules need review** to find stale rules. Saving replaces the entire rule set.
+- Inventory matches in the inbox count candidates, not verified vulnerabilities. Missing, stale or partial inventory never passes a version threshold. Neither dormancy nor a matching build proves the serving runtime is safe. Evaluate prerequisites, application health and mitigation evidence separately. Nothing in an advisory authorizes an action or goes into a command.
 
 ## Mitigation assurance
 

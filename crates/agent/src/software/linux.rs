@@ -174,8 +174,36 @@ fn local_listeners() -> std::io::Result<(BTreeSet<LocalListener>, bool)> {
     Ok((found, partial))
 }
 
+fn distribution(text: &str) -> Option<ainguard_common::software::Distribution> {
+    let field = |key: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(key))
+            .map(|v| v.trim().trim_matches(['\'', '"']).to_owned())
+    };
+    let distro = ainguard_common::software::Distribution {
+        id: field("ID=")?,
+        release: field("VERSION_ID=")?,
+    };
+    distro.valid().then_some(distro)
+}
+
+#[test]
+fn release_is_measured_not_inferred_from_lineage() {
+    assert_eq!(
+        distribution("ID=ubuntu\nVERSION_ID=\"22.04\"")
+            .unwrap()
+            .release,
+        "22.04"
+    );
+    assert!(distribution("ID=other\nID_LIKE=debian\nVERSION_ID=12").is_none());
+    assert!(distribution("ID=debian\nVERSION_ID=testing").is_none());
+}
+
 pub(super) async fn collect() -> Inventory {
     let mut data = Inventory::default();
+    if let Ok(text) = std::fs::read_to_string("/etc/os-release") {
+        data.distribution = distribution(&text);
+    }
     let manager = Manager::detect();
     if let Some(m) = manager {
         m.installed(&mut data).await;

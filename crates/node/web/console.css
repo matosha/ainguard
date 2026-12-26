@@ -114,6 +114,10 @@ main { width:100%; max-width:1500px; }
 .profile-body { overflow:auto; min-height:0; scrollbar-gutter:stable; padding-right:8px; }
 .profile-navigation { gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
 .usage-row { border-bottom:1px solid var(--border); padding:8px 0; overflow-wrap:anywhere; }
+.version-rules { padding:12px 0; }
+.version-rules summary { cursor:pointer; color:var(--accent); }
+.version-rules .tools { margin:10px 0; flex-wrap:wrap; }
+.version-rules input { min-width:120px; flex:1 1 155px; }
 #plans,#mitigation-form,.recipe-preview { display:grid; gap:12px; min-width:0; }
 #mitigations-view summary { cursor:pointer; padding:10px 0; color:var(--accent); }
 #mitigation-targets { display:grid; gap:6px; max-height:220px; overflow:auto; }

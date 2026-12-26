@@ -35,7 +35,7 @@ $('#intel-import').onsubmit=async e=>{
   catch(err){toast(err.message,'bad');}
 };
 function intelTags(r) {
-  return [r.kev?'Known exploited':null,r.cvss!=null?'CVSS '+r.cvss:null,r.epss!=null?`EPSS ${(r.epss*100).toFixed(2)}%`:null,
+  return [r.review_due?'Version rules need review':r.rule_count?`${r.rule_count} reviewed ranges`:null,r.kev?'Known exploited':null,r.cvss!=null?'CVSS '+r.cvss:null,r.epss!=null?`EPSS ${(r.epss*100).toFixed(2)}%`:null,
     r.patch==='unknown'?'Patch status unknown':'Patch '+r.patch,r.guidance?'Guidance available':null].filter(Boolean).join(' · ');
 }
 async function loadIntelligence() {
@@ -75,6 +75,30 @@ async function loadIntelligence() {
     box.append(b);
   }
 }
+function versionEditor(a,version) {
+  const box=el('details','version-rules'),rows=el('div');
+  box.open=a.rules.length>0;
+  box.append(el('summary','','Vendor version ranges'),el('p','hint','Use the vendor’s binary package build for this exact release, including epoch and security backports. Introduced is inclusive; fixed is exclusive. No version rule proves runtime protection.'));
+  if(a.rules.length&&!a.current)box.append(el('strong','st-failed','Expired or revised · check the bulletin again before saving.'));
+  const entries=new Map();
+  const add=(r={})=>{
+    const row=el('div','tools'),platform=el('select');
+    platform.setAttribute('aria-label','Version scheme');
+    for(const [key,text] of [['ubuntu','Ubuntu · dpkg'],['debian','Debian · dpkg'],['windows-semver','Windows · SemVer']])platform.add(new Option(text,key));
+    platform.value=r.platform||'ubuntu';
+    const fields={platform};row.append(platform);
+    for(const [key,label] of [['release','OS release'],['introduced','Introduced (optional)'],['fixed','First fixed build'],['reference','HTTPS vendor bulletin']]){
+      const input=el('input');input.placeholder=label;input.setAttribute('aria-label',label);input.value=r[key]||'';fields[key]=input;row.append(input);
+    }
+    platform.onchange=()=>{fields.release.disabled=platform.value==='windows-semver';if(fields.release.disabled)fields.release.value='';};platform.onchange();
+    entries.set(row,fields);
+    row.append(intelButton('Remove',()=>{row.remove();entries.delete(row);version.disabled=entries.size>0;}));
+    rows.append(row);version.disabled=true;
+  };
+  for(const r of a.rules)add(r);
+  box.append(rows,intelButton('Add release rule',()=>{if(entries.size<16)add();else toast('Maximum 16 release rules.','bad');}));
+  return {box,values:()=>[...entries.values()].map(fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()])))};
+}
 async function viewAdvisory(id, mapping) {
   const seq=++intelDetail;
   const data=await api('/api/advisories/'+encodeURIComponent(id),mapping?{method:'PUT',body:JSON.stringify(mapping)}:{});
@@ -95,16 +119,21 @@ async function viewAdvisory(id, mapping) {
   const tools=el('div','tools');
   const name=el('input');name.placeholder='Exact inventory name';name.value=a.product||'';name.setAttribute('aria-label',name.placeholder);
   const version=el('input');version.placeholder='Exact version (optional)';version.value=a.version||'';version.setAttribute('aria-label',version.placeholder);
-  tools.append(name,version,intelButton('Save mapping',async()=>{await viewAdvisory(id,{product:name.value,version:version.value});intelReload();}),intelButton('Reassess inventory',()=>viewAdvisory(id)));
+  const editor=versionEditor(a,version);
+  tools.append(name,version,intelButton('Save mapping',async()=>{
+    const rules=editor.values();
+    if((rules.length||a.rules.length)&&!await confirmDialog('Confirm vendor review',`Save ${rules.length} reviewed ranges for ${name.value} on ${id}? This replaces the previous mapping. Verify the release, package and vendor bulletin before continuing.`))return;
+    await viewAdvisory(id,{product:name.value,version:rules.length?'':version.value,rules,generation:a.generation});intelReload();
+  }),intelButton('Reassess inventory',()=>viewAdvisory(id)));
   box.append(intelButton('Review mitigation plan',()=>{
     $('#mitigation-id').value=id;
     $('#mitigation-start').open=true;
     location.hash='mitigations';
   }));
-  box.append(history,el('h3','','Applicability & exposure'),el('p','hint','Local mapping overrides the feed. Review prerequisites, backports and actual use. Other versions and missing evidence are not proof of safety.'),tools);
+  box.append(history,el('h3','','Applicability & exposure'),el('p','hint','Local mapping overrides the feed. Review prerequisites, backports and actual use. Other versions and missing evidence are not proof of safety.'),tools,editor.box);
   for(const asset of assets) {
     const row=el('div','line');
-    row.append(el('strong','',asset.hostname),el('span','',asset.assessment),el('span','hint',[asset.name,asset.version,asset.usage,asset.observed&&fmtWhen(asset.observed)].filter(Boolean).join(' · ')),intelButton('Evidence',()=>{const host=agentById(asset.id);if(host)openAgentDetail(host);}));
+    row.append(el('strong','',asset.hostname),el('span','',asset.assessment),el('span','hint',[asset.name,asset.version,asset.source,asset.distribution?.id,asset.distribution?.release,asset.usage,asset.rule&&`Fixed from ${asset.rule.fixed}`,asset.observed&&fmtWhen(asset.observed)].filter(Boolean).join(' · ')),intelButton('Evidence',()=>{const host=agentById(asset.id);if(host)openAgentDetail(host);}));
     box.append(row);
   }
   box.scrollIntoView({block:'start'});

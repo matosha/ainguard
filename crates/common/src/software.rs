@@ -13,9 +13,29 @@ pub enum Report {
 pub struct Inventory {
     #[serde(default)]
     pub collected_at: chrono::DateTime<chrono::Utc>,
+    /// Measured with the same snapshot, never supplied by the planner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distribution: Option<Distribution>,
     pub programs: Vec<Program>,
     pub listeners: Vec<Listener>,
     pub partial: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Distribution {
+    pub id: String,
+    pub release: String,
+}
+impl Distribution {
+    pub fn valid(&self) -> bool {
+        matches!(self.id.as_str(), "debian" | "ubuntu")
+            && !self.release.is_empty()
+            && self.release.len() <= 24
+            && self
+                .release
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,7 +107,8 @@ impl Inventory {
     pub const MAX_LISTENERS: usize = 256;
     pub const MAX_BYTES: usize = 512 * 1024;
     pub fn valid(&self) -> bool {
-        self.programs.len() <= Self::MAX_PROGRAMS
+        self.distribution.as_ref().is_none_or(Distribution::valid)
+            && self.programs.len() <= Self::MAX_PROGRAMS
             && self.listeners.len() <= Self::MAX_LISTENERS
             && self.programs.iter().all(Program::valid)
             && self.listeners.iter().all(Listener::valid)
