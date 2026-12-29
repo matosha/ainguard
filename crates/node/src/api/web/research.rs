@@ -82,33 +82,180 @@ pub(super) async fn save(
     Ok(Json(json!({"generation":generation})))
 }
 
-fn answer(payload: &Value) -> Option<String> {
-    let mut lines = Vec::new();
-    for message in payload["output"].as_array()? {
-        if message["type"] != "message" {
-            continue;
+const MCP: &str = "https://mcp.parallel.ai/mcp";
+const PROTOCOL: &str = "2025-06-18";
+
+fn failed() -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_GATEWAY,
+        "research",
+        "Parallel search failed. Check node connectivity and retry.",
+    )
+}
+
+// Streamable HTTP can return plain JSON or SSE notifications followed by the
+// correlated JSON-RPC response. Never treat a progress event as an answer.
+fn rpc_reply(bytes: &[u8], id: u64) -> Option<Value> {
+    let parse = |v: &Value| v["jsonrpc"] == "2.0" && v["id"].as_u64() == Some(id);
+    if let Ok(v) = serde_json::from_slice(bytes) {
+        return parse(&v).then_some(v);
+    }
+    let text = std::str::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+    text.split("\n\n")
+        .filter_map(|event| {
+            let data = event
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            serde_json::from_str(&data).ok()
+        })
+        .find(parse)
+}
+
+async fn rpc(
+    client: &reqwest::Client,
+    session: &mut Option<reqwest::header::HeaderValue>,
+    request: Value,
+) -> Result<Value, ApiError> {
+    let mut post = client
+        .post(MCP)
+        .header("Accept", "application/json, text/event-stream")
+        .json(&request);
+    if request["method"] != "initialize" {
+        post = post.header("MCP-Protocol-Version", PROTOCOL);
+        if let Some(key) = session.as_ref() {
+            post = post.header("Mcp-Session-Id", key);
         }
-        for block in message["content"].as_array()? {
-            if block["type"] != "output_text" {
+    }
+    let mut response = post.send().await.map_err(|_| failed())?;
+    if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "research",
+            "Parallel's public search limit was reached. Try again later.",
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(failed());
+    }
+    if request["method"] == "initialize" {
+        *session = response.headers().get("Mcp-Session-Id").cloned();
+    }
+    let Some(id) = request["id"].as_u64() else {
+        return Ok(Value::Null);
+    };
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| failed())? {
+        if bytes.len() + chunk.len() > 1024 * 1024 {
+            return Err(failed());
+        }
+        bytes.extend_from_slice(&chunk);
+        if (bytes.ends_with(b"\n\n") || bytes.ends_with(b"\r\n\r\n"))
+            && let Some(reply) = rpc_reply(&bytes, id)
+        {
+            return reply.get("result").cloned().ok_or_else(failed);
+        }
+    }
+    rpc_reply(&bytes, id)
+        .and_then(|v| v.get("result").cloned())
+        .ok_or_else(failed)
+}
+
+fn snippet(s: &str, limit: usize) -> String {
+    let clean = s
+        .replace('\0', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut chars = clean.chars();
+    let mut text: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    text
+}
+
+// Untrusted source material is evidence for a human review only. Do not
+// derive a package rule, issue a command or fetch a returned URL.
+fn sources(result: &Value, id: &str) -> Vec<Value> {
+    let payload = result.get("structuredContent").cloned().or_else(|| {
+        result["content"]
+            .as_array()?
+            .iter()
+            .find_map(|block| serde_json::from_str::<Value>(block["text"].as_str()?).ok())
+    });
+    let mut entries = Vec::new();
+    if let Some(rows) = payload.as_ref().and_then(|p| p["results"].as_array()) {
+        for row in rows {
+            let Some(url) = row["url"]
+                .as_str()
+                .filter(|s| s.len() <= 512)
+                .and_then(|s| reqwest::Url::parse(s).ok())
+                .filter(|u| {
+                    u.scheme() == "https" && u.username().is_empty() && u.password().is_none()
+                })
+            else {
+                continue;
+            };
+            if entries.iter().any(|e: &Value| e["url"] == url.as_str()) {
                 continue;
             }
-            if let Some(text) = block["text"].as_str() {
-                lines.push(text.trim());
+            let title = snippet(row["title"].as_str().unwrap_or_default(), 140);
+            let mut excerpts = row["excerpts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str);
+            let excerpt = excerpts
+                .clone()
+                .find(|s| s.contains(id))
+                .or_else(|| excerpts.next())
+                .unwrap_or_default();
+            if ![url.as_str(), &title, excerpt]
+                .iter()
+                .any(|v| v.to_ascii_uppercase().contains(id))
+            {
+                continue;
             }
-            if let Some(citations) = block["annotations"].as_array() {
-                for a in citations {
-                    if let Some(url) = a["url"]
-                        .as_str()
-                        .filter(|v| v.starts_with("https://") && !lines.contains(v))
-                    {
-                        lines.push(url);
-                    }
-                }
+            entries.push(json!({"title":title,"url":url.as_str(),"excerpt":snippet(excerpt,800)}));
+            if entries.len() == 6 {
+                break;
             }
         }
     }
-    let text = lines.join("\n");
-    (!text.trim().is_empty() && text.chars().count() <= 12000).then_some(text)
+    entries
+}
+
+async fn search(id: &str) -> Result<Vec<Value>, ApiError> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(40))
+        .build()
+        .map_err(|_| failed())?;
+    let mut session = None;
+    let init = rpc(&client, &mut session, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"AInguard","version":env!("CARGO_PKG_VERSION")}
+    }})).await?;
+    if init["protocolVersion"] != PROTOCOL {
+        return Err(failed());
+    }
+    rpc(
+        &client,
+        &mut session,
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    )
+    .await?;
+    let result = rpc(&client, &mut session, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+        "name":"web_search","arguments":{
+            "objective":format!("Find official vendor security bulletins for {id} for defensive patch management. Prefer English vendor and distribution advisories naming affected products, affected and fixed versions, backports, and patch guidance. No exploit details or commands."),
+            "search_queries":[format!("{id} vendor security bulletin"), format!("{id} affected versions fixed packages")]
+        }
+    }})).await?;
+    if result["isError"] == true {
+        return Err(failed());
+    }
+    Ok(sources(&result, id))
 }
 
 pub(super) async fn research(
@@ -128,64 +275,65 @@ pub(super) async fn research(
     if !exists {
         return Err(invalid("Open the advisory first."));
     }
-    let key=std::env::var("PARALLEL_API_KEY").ok().filter(|k|!k.trim().is_empty())
-        .ok_or_else(||invalid("Research requires PARALLEL_API_KEY on the node. Set it and restart the node, or enter context manually."))?;
     static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _permit = LIMIT
         .try_acquire()
         .map_err(|_| invalid("Research busy. Try again shortly."))?;
-    // Only the validated public identifier leaves the node, never user notes,
-    // agent evidence, hostnames, commands or imported feed text.
-    let prompt = format!(
-        "Review public vendor security bulletins for {id} for defensive patch management. If the ID is unconfirmed say so and do not infer versions. When supported by a bulletin, begin with a single line Package: followed by the exact inventory package name. Give affected products, affected and first fixed builds including distribution backports where documented, a short checklist for comparing installed package metadata, and HTTPS vendor references. Distinguish unknowns. No commands, exploit details or active testing. Plain text, under 2500 characters."
-    );
-    let failed = || {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "research",
-            "Parallel research failed. Check node connectivity, API key and quota.",
-        )
-    };
-    let mut response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|_| failed())?
-        .post("https://api.parallel.ai/v1/responses")
-        .bearer_auth(key)
-        .json(&json!({"model":"parallel","reasoning":{"effort":"low"},"input":prompt}))
-        .send()
+    let results = tokio::time::timeout(Duration::from_secs(55), search(&id))
         .await
-        .map_err(|_| failed())?
-        .error_for_status()
-        .map_err(|_| failed())?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| failed())? {
-        if bytes.len() + chunk.len() > 1024 * 1024 {
-            return Err(failed());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    let body: Value = serde_json::from_slice(&bytes).map_err(|_| failed())?;
-    let draft = answer(&body).ok_or_else(failed)?;
-    Ok(Json(json!({"draft":draft})))
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "research",
+                "Parallel search timed out. Try again.",
+            )
+        })??;
+    Ok(Json(json!({"sources":results})))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn only_public_ids_and_text() {
+    fn only_public_ids() {
         assert!(public_id("CVE-2026-159651"));
+        assert!(public_id("EUVD-2026-1234"));
         assert!(!public_id("CVE-2026-1234 internal.hostname"));
         assert!(!public_id("ADV-INTERNAL"));
-        let payload = json!({"output":[{"type":"web_search_call"},{"type":"message","content":[{
-            "type":"output_text","text":"Check vendor release","annotations":[{"url":"https://example.org"},{"url":"file:///local"}]
-        }]}]});
-        assert_eq!(
-            answer(&payload).unwrap(),
-            "Check vendor release\nhttps://example.org"
+    }
+
+    #[test]
+    fn rpc_matches_id_in_json_or_event_stream() {
+        let msg = r#"{"jsonrpc":"2.0","id":2,"result":{"ok":true}}"#;
+        let events = format!(
+            ": keepalive\r\n\r\ndata: {{\"method\":\"progress\"}}\r\n\r\nevent: message\r\ndata: {msg}\r\n\r\n"
         );
-        assert!(answer(&json!({"output":[]})).is_none());
+        assert_eq!(
+            rpc_reply(events.as_bytes(), 2),
+            rpc_reply(msg.as_bytes(), 2)
+        );
+        assert_eq!(rpc_reply(msg.as_bytes(), 2).unwrap()["result"]["ok"], true);
+        assert!(rpc_reply(events.as_bytes(), 1).is_none());
+    }
+
+    #[test]
+    fn evidence_is_bounded_relevant_and_https_only() {
+        let id = "CVE-2026-1234";
+        let data = json!({"results":[
+            {"url":"file:///local","title":id},
+            {"url":"https://example.org/other","title":"Other advisory"},
+            {"url":"https://example.org/patch","title":id,"excerpts":["a".repeat(900)]},
+            {"url":"https://example.org/patch","title":id}
+        ]});
+        let rows = sources(&json!({"structuredContent":data}), id);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["excerpt"].as_str().unwrap().chars().count(), 801);
+        assert_eq!(
+            sources(
+                &json!({"content":[{"type":"text","text":data.to_string()}]}),
+                id
+            ),
+            rows
+        );
     }
 }

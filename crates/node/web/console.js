@@ -128,6 +128,7 @@ async function taskDetail(id) {
   bar.value = steps - waiting;
   bar.setAttribute('aria-label','Finished steps');
   box.replaceChildren(el('h2','',`${steps - waiting} of ${steps} steps finished · ${failed} unsuccessful`),bar);
+  if(ask.advisory_id)box.append(link('Read-only assessment · '+ask.advisory_id+' →','advisories?q='+encodeURIComponent(ask.advisory_id)));
   box.append(labelShortcut('task',id));
   renderAskDetailInto(box, ask);
 }

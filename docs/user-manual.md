@@ -126,12 +126,18 @@ configurable, and editing `policy.toml` cannot widen it.
 | `reboot` | **held** | **held** | auto |
 | `unknown` | **held** | **held** | **held** |
 
+**Recognized read-only queries do not need approval in execution modes.** The node and agent check the command itself, not the planner's risk label. For example, a Windows uninstall-registry lookup filtered by display name, or `cat /etc/os-release | grep VERSION` on Linux, runs automatically in all three execution modes. Monitor never runs remote commands.
+
+The policy checks the whole query. Unsupported scripts, unrecognized pipeline stages and output redirection do not qualify just because the first command reads data. Approval at the node does not override the agent's local policy. Use **Software usage** to look up an already inventoried package without running a command.
+
 Three things sit *above* the matrix and apply in every mode:
 
 - **Denylist.** Catastrophic operations are denied outright, never held:
   filesystem destruction (`rm -rf /`, `mkfs`, `dd` to a raw disk), fork bombs,
   pipe-to-shell (`curl … | sh`), and credential tampering (`/etc/shadow`,
-  private keys, `sudoers`). A denial is fed back to the planner as feedback.
+  private keys, `sudoers`). Known secret stores, credential properties and
+  environment dumps are denied too. This checks command text, not file
+  contents: even an ordinary log can contain secrets.
 - **Installs must be non-interactive.** An `install`-risk command without
   `-y`/`--yes`/`--noconfirm`/`DEBIAN_FRONTEND=noninteractive` is denied, not
   held. A command that blocks on a prompt hangs the agent.
@@ -657,7 +663,7 @@ The SPA prompts for the token once and stores it locally.
 
 ### What is in it
 
-See the [console guide](operations-console.md) for keyboard navigation, browser storage, and report semantics.
+Start with the [illustrated console tour](console-tour.md) or [64-second video](assets/ainguard-demo.mp4). See the [console guide](operations-console.md) for keyboard navigation, browser storage and report semantics.
 
 | View | What it shows |
 | :--- | :--- |
@@ -667,9 +673,9 @@ See the [console guide](operations-console.md) for keyboard navigation, browser 
 | **Settings** | Node-wide AI profile and model selection, generation controls and a manual inference test. Layout and saved selections stay in this browser. |
 | **Fleet** | Open Details for system facts, commands and planner context. [Refresh Context](operations-console.md#refresh-context) requests fresh inventory without changing local opt-ins. |
 | **Software usage** | [Search a package, asset or version prefix](operations-console.md#software-usage). Compare first and last observations, usage and optional paths. No query runs on page load. |
-| **Threat intelligence** | Save additional context, review vendor ranges and compare inventory. [Optional research](operations-console.md#additional-context-and-research) requires a Parallel API key and confirmation. |
+| **Threat intelligence** | Save additional context, review vendor ranges, compare inventory and [draft a read-only assessment task](operations-console.md#convert-an-advisory-to-a-task) with a local model. [Research](operations-console.md#additional-context-and-research) searches public sources via Parallel MCP without a provider key. |
 | **Mitigations** | Start with a CVE and review inventory without a recipe. An approved check set is required to run recurring verification on supported hosts. |
-| **New task** | Send a natural-language task to all eligible agents or an explicit selection. |
+| **New task** | Select up to 100 eligible agents for a natural-language task. The all-eligible option is disabled above 100. |
 | **Tasks** | Manual and scheduled work, with per-agent commands and results. Failed means at least one agent finished unsuccessfully. Recovered means a failed attempt was followed by a successful alternate and no agent finished unsuccessfully. |
 | **Schedules** | Five-field UTC cron schedules. Use Run now to execute with the saved scope, including while paused. |
 | **Approvals** | The same held set as `ainguard-node approvals`, with approve/reject buttons. |

@@ -2,10 +2,10 @@
 
 ## Upgrade to the current development branch
 
-The current branch includes 24 migrations. The v0.2.0-alpha release included 14. The first 11 are unchanged from the public v0.1.0-alpha tag. Use the same PostgreSQL 19 database, node CA and enrolled agent state for this upgrade. **Do not run `ca init` again.** The new agent check-in fields are optional; update the node first.
+The current branch includes 25 migrations. The v0.2.0-alpha release included 14. The first 11 are unchanged from the public v0.1.0-alpha tag. Use the same PostgreSQL 19 database, node CA and enrolled agent state for this upgrade. **Do not run `ca init` again.** The new agent check-in fields are optional; update the node first.
 
 1. Pause schedules and allow active tasks to finish. Stop the node and make a verified backup of the database, private configuration, CA material and current executables. Rehearse recovery on an isolated copy.
-2. Build the new checkout with `cargo build --locked --release --workspace`. Replace the node executable and run `ainguard-node --config /path/to/node.toml migrate` with its service environment. The expected total is 24 successful migrations. Merge the `classify-windows-program-inventory` rule from `config/policy.toml` into custom policies if you want the exact registry query classified as read-only. Upgrade Windows agents as well to use native command execution instead of requiring `sh`.
+2. Build the new checkout with `cargo build --locked --release --workspace`. Replace the node executable and run `ainguard-node --config /path/to/node.toml migrate` with its service environment. Expect 25 successful migrations through `0025_advisory_tasks.sql`. Merge the `classify-windows-program-inventory` rule from `config/policy.toml` into custom policies if you want the exact registry query classified as read-only. Upgrade Windows agents as well to use native command execution instead of requiring `sh`.
 3. Start the node and refresh the browser. Confirm `/healthz`, console authentication, provider settings and agent check-ins. Update each agent with its existing state directory; do not enroll it a second time.
 4. Review [profile opt-in](operations-console.md#asset-profiles) and [monitoring retention](operations-console.md#monitoring-history-and-resources) before restoring schedules. No historical bandwidth is reconstructed. The database growth comparison needs a 24-hour baseline.
 
@@ -18,6 +18,8 @@ Start with an empty PostgreSQL database, a dedicated node CA directory and a sep
 Keep any previous installation, configuration and verified backups separate. Follow the [deployment guide](deployment.md) to initialise a fresh installation. The console uses only its own AInguard browser settings. Enter the new operator token when prompted and recreate saved selections as needed.
 
 ## Software lookup rollout
+
+Migration 0025 adds a nullable `asks.advisory_id` for read-only advisory tasks. Existing tasks are unchanged. Apply this migration before starting the updated node; the column itself does not change the agent protocol. Update both node and agents for the current query recognition and secret protections.
 
 Migration 0024 adds a nullable package path and two ordered prefix indexes on `software_usage`. Budget index build time, disk space and a maintenance window for large fleets; index creation can block writes. Upgrade the node before agents. The usage API now requires a nonblank search and uses cursor paging. Paths require a second local opt-in. See [Software usage](operations-console.md#software-usage).
 

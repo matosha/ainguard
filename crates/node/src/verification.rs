@@ -40,10 +40,55 @@ struct Evidence {
     verification_note: Option<String>,
 }
 
+// Package listings often exceed the model's input budget. Prefer matching
+// inventory rows over the alphabetic prefix; never modify the saved output.
+fn inventory_excerpt(output: &str, question: &str, limit: usize) -> String {
+    if output.chars().count() <= limit {
+        return output.to_owned();
+    }
+    let lower = question.to_ascii_lowercase();
+    let words: std::collections::HashSet<_> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| {
+            s.len() >= 3
+                && !matches!(
+                    *s,
+                    "the"
+                        | "and"
+                        | "for"
+                        | "are"
+                        | "this"
+                        | "with"
+                        | "from"
+                        | "version"
+                        | "installed"
+                        | "package"
+                        | "software"
+                        | "unknown"
+                )
+        })
+        .collect();
+    let mut lines: Vec<_> = output.lines().collect();
+    lines.sort_by_cached_key(|line| {
+        let row = line.to_ascii_lowercase();
+        let hits = row
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .take(10)
+            .filter(|word| words.contains(*word))
+            .count();
+        std::cmp::Reverse(hits)
+    });
+    lines.join("\n").chars().take(limit).collect()
+}
+
 impl Evidence {
-    fn view(&self, limit: usize) -> serde_json::Value {
+    fn view(&self, limit: usize, assessment: Option<&str>) -> serde_json::Value {
+        let stdout = match assessment {
+            Some(question) => inventory_excerpt(&self.stdout, question, limit),
+            None => self.stdout.chars().take(limit).collect(),
+        };
         json!({"command":self.command,"exit_code":self.exit_code,"timed_out":self.timed_out,
-            "stdout":self.stdout.chars().take(limit).collect::<String>(),
+            "stdout":stdout,
             "stderr":self.stderr.chars().take(limit).collect::<String>(),
             "truncated":self.truncated || self.stdout.chars().count()>limit || self.stderr.chars().count()>limit,
             "previous_assessment":self.verification_note})
@@ -101,6 +146,7 @@ async fn assess(
     asset: &Asset,
     question: &str,
     update: bool,
+    advisory: bool,
     history: &[Evidence],
 ) -> Result<Verdict, String> {
     let Some(last) = history.last() else {
@@ -108,17 +154,20 @@ async fn assess(
     };
     let limit = ctx.config.llm.max_prompt_chars / (2 * history.len());
     let mut user = json!({"asset":asset.data,"original_goal":question,"update_only":update,
-        "history":history.iter().map(|h|h.view(limit)).collect::<Vec<_>>()})
+        "history":history.iter().enumerate().map(|(i,h)|h.view(limit,(advisory && i==0).then_some(question))).collect::<Vec<_>>()})
     .to_string();
-    let system = format!(
+    let mut system = format!(
         "{}\n{}",
         crate::planner::prompt::os_rules(&asset.system.platform),
         VERIFY
     );
+    if advisory {
+        system.push_str("\nFor this advisory, begin reason with Affected, Not affected or Unknown. State the product, version, OS and evidence or gap. The first result is a package inventory, possibly sampled and reordered. A missing package cannot rule out a standalone deployment, JAR, WAR or container. Do not equate missing evidence with safety or a match with confirmed exploitation. If inconclusive, use passed=false and explain what is missing. Only propose one simple read-only local inventory query. No compound shell scripts, redirections, process arguments, broad filesystem searches or network tests. Leave next_command empty if no such query can resolve the gap.");
+    }
     for attempt in 0..2 {
         let raw = ctx
             .llm
-            .chat(&system, &user)
+            .chat_for_task(&system, &user, advisory)
             .await
             .map_err(|_| "Verification model unavailable. Goal not verified.".to_string())?;
         match interpret(&raw, last) {
@@ -144,14 +193,15 @@ pub async fn verify_pending(
     .fetch_all(&mut *conn)
     .await?;
     for inst in pending {
-        let (question, update, hostname, os, frame): (
+        let (question, update, advisory, hostname, os, frame): (
             String,
+            bool,
             bool,
             String,
             String,
             serde_json::Value,
         ) = sqlx::query_as(
-            "SELECT q.question,q.update_check,a.hostname,a.os,COALESCE(c.frame,'{}'::jsonb)
+            "SELECT q.question,q.update_check,q.advisory_id IS NOT NULL,a.hostname,a.os,COALESCE(c.frame,'{}'::jsonb)
              FROM asks q CROSS JOIN agents a LEFT JOIN asset_context c ON c.agent_id=a.id
              WHERE q.id=$1 AND a.id=$2",
         )
@@ -171,7 +221,7 @@ pub async fn verify_pending(
                 {
                     asset.data["measured_software"] = snapshot;
                 }
-                assess(ctx, &asset, &question, update, &history).await
+                assess(ctx, &asset, &question, update, advisory, &history).await
             }
             Err(e) => Err(e.to_string()),
         };
@@ -208,10 +258,12 @@ pub async fn verify_pending(
                         &inst,
                         &v.next_command,
                         update,
+                        advisory,
                     )
                     .await?
                 };
-                ("failed", format!("{} {detail}", v.reason))
+                let status = if advisory { "unverified" } else { "failed" };
+                (status, format!("{} {detail}", v.reason))
             }
         };
         sqlx::query("UPDATE instructions SET verification=$2, verification_note=$3 WHERE id=$1")
@@ -241,6 +293,17 @@ mod integration;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_advisory_listings_keep_late_matches_in_the_prompt() {
+        let rows = format!(
+            "{}ii  vnu  26.12.21  all  Nu Html Checker\n",
+            "ii  other 1.0 all Other\n".repeat(300)
+        );
+        let excerpt = super::inventory_excerpt(&rows, "Is Nu Html Checker (vnu) affected?", 80);
+        assert!(excerpt.starts_with("ii  vnu  26.12.21"));
+        assert_eq!(excerpt.chars().count(), 80);
+    }
+
     #[test]
     fn execution_and_goal_are_distinct() {
         let mut e = Evidence {

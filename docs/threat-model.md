@@ -542,7 +542,9 @@ whatever endpoint serves them. Supply-chain integrity of the Rust build.
 
 ### Shared operator data and browser state
 
-Labels and advisory notes are plain text in PostgreSQL. All console operators share them. Do not enter secrets. External research is opt-in per request; the node sends a validated public advisory ID, not asset information or notes. Responses are untrusted drafts, never executable instructions or proof. Browser-local selections are not authorization boundaries.
+Labels and advisory notes are plain text in PostgreSQL. All console operators share them. Do not enter secrets. External research is opt-in per request; the node sends a validated public advisory ID, not asset information or notes. Treat returned excerpts and imported feed text as untrusted evidence. Neither authorizes a command. Browser-local selections are not authorization boundaries.
+
+**Convert Entry to Task** uses the saved advisory and a loopback model to draft a question. Review the text and target list before confirming. The initial command comes from a fixed inventory list, not the advisory or the model. Follow-ups still require a recognized query and must pass policy. The model's interpretation is not proof of vulnerability or protection; compare it with the original vendor notice and host evidence.
 
 ## 6. Operator responsibilities
 

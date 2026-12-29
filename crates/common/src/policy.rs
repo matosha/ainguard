@@ -163,49 +163,7 @@ pub struct PolicyEngine {
     hash: String,
 }
 
-/// PowerShell verbs that mutate state. Cmdlet names are case-insensitive, so
-/// compare lowercased.
-const MUTATING_PS_VERBS: &[&str] = &[
-    "remove-",
-    "set-",
-    "stop-",
-    "start-",
-    "restart-",
-    "invoke-",
-    "add-",
-    "clear-",
-    "disable-",
-    "enable-",
-    "new-",
-    "register-",
-    "unregister-",
-    "update-",
-    "import-",
-    "export-",
-    "edit-",
-    "move-",
-    "copy-",
-    "publish-",
-    "unpublish-",
-];
-
-/// Engine-side backstop for the Windows classification rules: this regex
-/// engine has no lookaheads, so `classify-powershell-readonly` (and friends)
-/// can match a command whose benign head (`Get-Service`) is followed by a
-/// mutation in the same command. If the command carries a mutating verb
-/// token, refuse to classify — it fails closed into `unknown`/approval.
-fn has_mutating_windows_token(cmd: &str) -> bool {
-    let lower = cmd.to_ascii_lowercase();
-    for tok in lower.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_') {
-        if tok.is_empty() {
-            continue;
-        }
-        if MUTATING_PS_VERBS.iter().any(|v| tok.starts_with(v)) {
-            return true;
-        }
-    }
-    false
-}
+pub mod query;
 
 impl PolicyEngine {
     pub fn from_default() -> Result<Self, PolicyError> {
@@ -251,9 +209,14 @@ impl PolicyEngine {
         }
         let cmd = command.trim();
 
-        // 1. Denylist, all modes.
+        // 1. Denylist, all modes. Also inspect literal fragments joined by
+        // shell quoting so split filenames cannot hide a known secret store.
+        let literal = cmd.replace(['\'', '"', '`'], "");
         for rule in &self.rules {
-            if rule.action == RuleAction::Deny && rule.regex.is_match(cmd) {
+            if rule.action == RuleAction::Deny
+                && (rule.regex.is_match(cmd)
+                    || (rule.category == "credential_access" && rule.regex.is_match(&literal)))
+            {
                 return Decision::Deny {
                     rule: rule.name.clone(),
                     reason: format!(
@@ -271,22 +234,14 @@ impl PolicyEngine {
             .find(|r| r.action == RuleAction::Classify && r.regex.is_match(cmd));
         let risk = matched.and_then(|r| r.risk).unwrap_or(Risk::Unknown);
 
-        // Windows backstop (see has_mutating_windows_token):
-        if matches!(
-            matched.map(|r| r.name.as_str()),
-            Some(
-                "classify-powershell-readonly"
-                    | "classify-winget-query"
-                    | "classify-windows-update-query"
-                    | "classify-reg-query"
-            )
-        ) && has_mutating_windows_token(cmd)
+        // A query prefix (or a query buried in a compound command) is not
+        // evidence that the whole instruction is read-only.
+        if matches!(risk, Risk::ReadOnly | Risk::PkgQuery)
+            && !self.is_query(cmd, matched.map_or("", |r| r.name.as_str()))
         {
             return Decision::RequiresApproval {
                 risk: Risk::Unknown,
-                reason:
-                    "Command mixes a Windows query with a mutating verb; an operator must review it"
-                        .to_string(),
+                reason: "Could not verify the entire command as a read-only query".into(),
             };
         }
 
@@ -636,6 +591,102 @@ mod tests {
                     Decision::Deny { .. }
                 ),
                 "shutdown -h now under {mode}"
+            );
+        }
+    }
+
+    const PROGRAM_LOOKUP: &str = r#"powershell.exe -NoProfile -Command "Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Unsloth*' } | Select-Object DisplayName,DisplayVersion,Publisher,InstallLocation | Format-List""#;
+
+    #[test]
+    fn recognized_queries_skip_approval_but_never_monitor() {
+        let e = engine();
+        let ctx = EvalContext::default();
+        for cmd in [
+            PROGRAM_LOOKUP,
+            r#"powershell.exe -NoProfile -Command "Get-NetTCPConnection | Where-Object State -eq Listen | Select-Object LocalPort""#,
+            r#"powershell.exe -NoProfile -Command "Get-Content 'C:\Windows\win.ini' | Select-String fonts""#,
+            "systeminfo",
+            "tasklist /FO CSV",
+            "ipconfig /all",
+            "lsb_release -a",
+            "uname -s && uname -r",
+            "cat /etc/os-release | grep VERSION | head -n 1",
+        ] {
+            for mode in [Mode::Passive, Mode::Moderate, Mode::Aggressive] {
+                assert_eq!(
+                    e.evaluate(cmd, mode, &ctx),
+                    Decision::Allow {
+                        risk: Risk::ReadOnly
+                    },
+                    "{cmd}"
+                );
+            }
+            assert!(matches!(
+                e.evaluate(cmd, Mode::Monitor, &ctx),
+                Decision::Deny { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn secret_sources_are_hard_denied_even_inside_queries() {
+        let e = engine();
+        for cmd in [
+            "cat /srv/app/.env.production",
+            "cat .env|head",
+            "cat ~/.aws/credentials",
+            "cat /etc/sha'dow'",
+            "cat /proc/1/environ | grep HOME",
+            "printenv",
+            "getent shadow",
+            "cat /run/secrets/db",
+            "cat /srv/node.toml",
+            "head /tmp/server.pem",
+            r#"powershell.exe -NoProfile -Command "Get-Content 'C:\app\console-token.txt'""#,
+            r#"powershell.exe -NoProfile -Command "Get-ChildItem Env:""#,
+            r#"powershell.exe -NoProfile -Command "Get-ItemProperty 'HKLM:\SECURITY\Policy'""#,
+            r#"powershell.exe -NoProfile -Command "Get-Service | Select-Object ApiKey""#,
+            r"reg query HKLM\Software\Example /v DefaultPassword",
+        ] {
+            for mode in [Mode::Passive, Mode::Moderate, Mode::Aggressive] {
+                assert!(
+                    matches!(
+                        e.evaluate(cmd, mode, &EvalContext::default()),
+                        Decision::Deny { .. }
+                    ),
+                    "{cmd}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_read_prefix_does_not_authorize_another_operation() {
+        let e = engine();
+        for cmd in [
+            PROGRAM_LOOKUP.replace("Format-List", "Out-File result.txt"),
+            PROGRAM_LOOKUP.replace("*Unsloth*", "x'; Remove-Item file; '"),
+            PROGRAM_LOOKUP.replace("Format-List", "ForEach-Object { $_.Delete() }"),
+            PROGRAM_LOOKUP.replace("Format-List", "Format-List > result.txt"),
+            r#"powershell.exe -NoProfile -Command "Get-Process | Stop-Process""#.into(),
+            r#"powershell.exe -NoProfile -Command "Get-ItemProperty 'HKCU:\Other'""#.into(),
+            r#"powershell.exe -NoProfile -Command "Write-Output Get-HotFix""#.into(),
+            "ipconfig /release".into(),
+            "find . -delete".into(),
+            "sort -o result file".into(),
+            "cat /etc/os-release | tee result".into(),
+            "uname -a && touch result".into(),
+            "dpkg -l | sh".into(),
+            "echo input | powershell.exe -Command \"Get-Service | Out-File result\"".into(),
+            "cat $(touch result)".into(),
+            "mount /dev/sda1 /mnt".into(),
+        ] {
+            assert!(
+                !matches!(
+                    e.evaluate(&cmd, Mode::Aggressive, &EvalContext::default()),
+                    Decision::Allow { .. }
+                ),
+                "{cmd}"
             );
         }
     }

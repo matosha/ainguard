@@ -456,7 +456,12 @@ nothing else: same contract, same policy, same caps, same breaker.
    *every* mode.
 2. **Classification.** The first `action = "classify"` rule that matches assigns a `Risk`. The file
    orders these by specificity (reboot → restart → install → package query → read-only), and an
-   unmatched command becomes `Risk::Unknown`.
+   unmatched command becomes `Risk::Unknown`. For read-only and package-query candidates,
+   `common/src/policy/query.rs` checks the whole command before the mode gate. Each shell
+   pipeline stage must itself be a recognized query. PowerShell allows a bounded set of
+   data transformations, including simple property comparisons in `Where-Object`, not
+   general script blocks. The scheduler's fixed cross-distribution update probes are
+   matched literally. Unrecognized combinations fall back to `Unknown`.
 3. **Sanity heuristics.** `install` without a non-interactive marker (`-y`, `--yes`,
    `DEBIAN_FRONTEND=noninteractive`, …) is denied outright, because a package manager blocking on a
    prompt inside an automated root executor is exactly how a patch window hangs. `reboot` on an asset
@@ -848,7 +853,7 @@ The [operations console](operations-console.md) uses hash navigation and polls t
 - **Overview** — connection counts, inventory coverage, pending decisions and recent steps.
 - **Labels** — searchable groups across eight object types. Label edits compare the previous set to reject stale updates.
 - **Software usage** — case-insensitive prefix lookup on one indexed field, with 100 results and one lookahead row. The next cursor binds the last ordered key to the submitted filters. Opt-in package paths are excluded from planner summaries.
-- **Threat intelligence** — operator notes and optional external drafts. Research sends a validated public ID and a fixed prompt to Parallel, not inventory or operator text. Only reviewed mappings participate in version comparisons.
+- **Threat intelligence** — operator notes, optional public research and local assessment drafts. Research opens an anonymous Streamable HTTP session at `https://mcp.parallel.ai/mcp` and calls `web_search` with a validated public ID and fixed search terms, not inventory or operator text. The console renders excerpts as text and exposes HTTPS source links; the node never follows returned URLs. Only reviewed mappings participate in version comparisons. `POST /api/advisories/{id}/task-question` uses the selected loopback model to propose a question without creating work. A separate confirmed `/api/ask` request with `advisory_id` persists the source identifier. That identifier selects a fixed native inventory query for each platform and package manager, not an arbitrary model-generated shell command. The local verifier prioritizes relevant inventory lines in the prompt without altering saved output. Local inference and query-only follow-ups remain mandatory even after a restart or feed removal.
 - **Mitigations** — inventory review works without a recipe. Executable verification steps come from the node’s approved catalog.
 - **Schedules** — UTC schedules and target scopes.
 - **Node health** and **Settings** — observed service reads, outcomes and local preferences.

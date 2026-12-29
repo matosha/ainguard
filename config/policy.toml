@@ -90,13 +90,13 @@ action = "deny"
 
 [[rule]]
 name = "no-shadow-read"
-pattern = '/etc/(shadow|gshadow)'
+pattern = '(?i)/etc/+(shadow|gshadow)|\bgetent\s+(shadow|gshadow)\b'
 category = "credential_access"
 action = "deny"
 
 [[rule]]
 name = "no-ssh-key-access"
-pattern = '(authorized_keys|id_rsa|id_ed25519|id_ecdsa|id_dsa)\b'
+pattern = '(?i)(authorized_keys|id_rsa|id_ed25519|id_ecdsa|id_dsa|ssh_host_\w+_key)\b'
 category = "credential_access"
 action = "deny"
 
@@ -110,6 +110,26 @@ action = "deny"
 name = "no-account-file-write"
 pattern = '(>|>>)[^&|;]*/etc/(passwd|shadow|group|gshadow|sudoers)'
 category = "user_mgmt"
+action = "deny"
+
+# Include both file paths and named properties/variables. These are vetoes,
+# not a guarantee about the contents of arbitrary files or command output.
+[[rule]]
+name = "no-secret-stores"
+pattern = '''(?i)(?:^|[\\/\s"':])(?:\.env(?:\.\w+)*|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.aws|\.kube|\.ssh|\.gnupg|\.docker[\\/]config\.json|\.config[\\/]gcloud|node\.toml|console-token\.txt|parallel-key\.txt|Login Data|NTDS\.dit|system32[\\/]config[\\/](?:SAM|SECURITY|SYSTEM))(?:$|[\\/\s"'|;&])|\.(?:pem|key|p12|pfx|kdbx|jks)\b|/proc/[^ \t]+/(?:environ|mem)\b|/run/secrets/|/(?:etc|private/etc)/environment\b|\\Winlogon\b|\\Microsoft\\Vault\b'''
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-secret-values"
+pattern = '(?i)(?:passwords?|\bpasswd\b|passphrases?|credentials?|secrets?|(?:api|access|private|signing|client)[_-]?key|tokens?\b|connectionstrings?|database_url|securestring|vaultcmd|keymgr|credentialmanager)'
+category = "credential_access"
+action = "deny"
+
+[[rule]]
+name = "no-environment-dump"
+pattern = '''(?i)(?:^|[|;&]\s*)(?:env|printenv|set)(?:\s|$)|(?:\b(?:cmd|cmd\.exe)\s+/c\s+set\b|ps\s+(?:auxe|eww)\b)|\b(?:dir|ls|gci|Get-(?:ChildItem|Item|Content))\s+["']?env:|GetEnvironmentVariables\s*\(|\bWin32_Environment\b'''
+category = "credential_access"
 action = "deny"
 
 # ------------------------------------------------------- Windows-specific denies
@@ -131,13 +151,13 @@ action = "deny"
 
 [[rule]]
 name = "no-windows-credential-tools"
-pattern = '\b(wincred|cmdkey|Get-Credential)\b'
+pattern = '(?i)\b(wincred|cmdkey|Get-Credential)\b'
 category = "credential_access"
 action = "deny"
 
 [[rule]]
 name = "no-registry-write"
-pattern = '\breg\s+(add|delete|import|save)\b'
+pattern = '(?i)\breg(?:\.exe)?\s+(add|delete|import|save)\b'
 category = "system_write"
 action = "deny"
 
@@ -161,7 +181,7 @@ action = "deny"
 
 [[rule]]
 name = "no-windows-sam"
-pattern = '(?i)(HKEY_LOCAL_MACHINE\\+SAM|HKLM\\+SAM)\b'
+pattern = '(?i)(HKEY_LOCAL_MACHINE|HKLM):?[\\/]+(?:SAM|SECURITY)\b'
 category = "credential_access"
 action = "deny"
 
@@ -352,38 +372,38 @@ risk = "pkg_query"
 
 [[rule]]
 name = "classify-windows-update-query"
-pattern = '\bGet-HotFix\b'
+pattern = '(?i)^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-NoProfile\s+|-NonInteractive\s+)*-Command\s+"?)?Get-HotFix(?:\s|\||"?$)'
 category = "pkg_query"
 action = "classify"
 risk = "pkg_query"
 
-# Windows read-only recon: the powershell/pwsh form must be the segment,
-# flags must be trivial, and the FIRST cmdlet after -Command must be a
-# whitelisted query cmdlet. (This regex engine has no lookaheads, so a
-# mutation later in the script is caught engine-side: policy.rs downgrades
-# any match of this rule to `unknown`/approval when a mutating verb like
-# Remove-/Set-/Restart- appears anywhere in the command. Get-Content/
-# Get-Item are deliberately absent: arbitrary file reads on a Windows host
-# stay in the approval lane.)
+# Query matches are only candidates: policy.rs checks the entire pipeline.
 [[rule]]
 name = "classify-reg-query"
-pattern = '\breg\s+query\b'
+pattern = '(?i)^reg(?:\.exe)?\s+query\s+(?:HKLM|HKCU|HKCR|HKU|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\'
 category = "recon_readonly"
 action = "classify"
 risk = "read_only"
 
-# Only the fixed uninstall inventory pipeline. No arbitrary registry paths,
-# redirections, additional commands or Export-Csv destinations.
+[[rule]]
+name = "classify-windows-native-query"
+pattern = '(?i)^(?:systeminfo|tasklist|ipconfig|whoami|driverquery)(?:\.exe)?(?:\s|$)'
+category = "recon_readonly"
+action = "classify"
+risk = "read_only"
+
+# Only local uninstall keys, optionally narrowed by program name. The query
+# validator permits data-only pipeline stages, not arbitrary script blocks.
 [[rule]]
 name = "classify-windows-program-inventory"
-pattern = '''^powershell\.exe -NoProfile -Command "Get-ItemProperty -Path 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*','HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*' -ErrorAction SilentlyContinue \| Where-Object DisplayName \| Select-Object DisplayName,DisplayVersion,Publisher \| Sort-Object DisplayName \| ConvertTo-Csv -NoTypeInformation"$'''
+pattern = '''(?i)^(?:powershell|pwsh)(?:\.exe)?\s+(?:-NoProfile\s+|-NonInteractive\s+)*-Command\s+"?Get-ItemProperty\s+(?:-Path\s+)?'(?:HKLM|HKCU):\\Software\\(?:Wow6432Node\\)?Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*'(?:\s*,\s*'(?:HKLM|HKCU):\\Software\\(?:Wow6432Node\\)?Microsoft\\Windows\\CurrentVersion\\Uninstall\\\*')*(?:\s+-ErrorAction\s+SilentlyContinue)?\s*(?:\||"?$)'''
 category = "recon_readonly"
 action = "classify"
 risk = "read_only"
 
 [[rule]]
 name = "classify-powershell-readonly"
-pattern = "(^|&&|;|\\|\\|?)\\s*(powershell(\\.exe)?|pwsh(\\.exe)?)\\s+(?:-NoProfile\\s+|-NonInteractive\\s+|-ExecutionPolicy\\s+\\S+\\s+)*-Command\\s+[\"'\"]?(Get-CimInstance|Get-WmiObject|Get-CimClass|Get-Service|Get-Command|Get-Process|Get-ChildItem|Test-Path|Get-Volume|Get-Disk|Get-Partition|Get-PnpDevice|Get-NetAdapter|Get-AppxPackage|Get-Package|\\[System\\.Environment\\])"
+pattern = '(?i)^(?:powershell|pwsh)(?:\.exe)?\s+(?:-NoProfile\s+|-NonInteractive\s+)*-Command\s+"?(?:Get-(?:CimInstance|WmiObject|CimClass|Service|Command|Process|ChildItem|Item|Content|Volume|Disk|Partition|PnpDevice|NetAdapter|NetIPConfiguration|NetIPAddress|NetRoute|NetTCPConnection|NetUDPEndpoint|DnsClientServerAddress|ComputerInfo|Host|Date|TimeZone|Uptime|PhysicalDisk|PSDrive|FileHash|WinEvent|EventLog|AppxPackage|Package)|Test-Path|Resolve-Path|Select-String|\[System\.Environment\])(?:\s|\||::|"?$)'
 category = "recon_readonly"
 action = "classify"
 risk = "read_only"
@@ -392,7 +412,7 @@ risk = "read_only"
 # don't matter; writers and state-changers are deliberately absent.
 [[rule]]
 name = "classify-readonly"
-pattern = '(^|&&|;|\|\|?)\s*(cat|head|tail|ls|stat|file|find|grep|egrep|fgrep|zgrep|wc|sort|uniq|cut|basename|dirname|realpath|readlink|echo|printf|date|hostname|whoami|id|env|printenv|uname|uptime|free|df|du|mount|lsblk|lscpu|lspci|lsusb|ip\s+(addr|link|route|neigh)|ifconfig|ss|netstat|ps|pidof|pgrep|lsof|getent|groups|journalctl|dmesg|systemd-detect-virt|timedatectl|hostnamectl|arch|nproc|vmstat|iostat|lsmod|modinfo|sha[0-9]+sum|md5sum|test|\[|getenforce|sestatus|aa-status|openssl\s+(version|list)|ufw\s+status|iptables\s+-(L|S)\b|nft\s+list|fail2ban-client\s+status|lastlog|last|systemctl\s+(status|is-active|is-enabled|is-failed|list-units|list-unit-files|list-timers|list-dependencies|show|cat)\b)\b'
+pattern = '^(cat|head|tail|ls|stat|file|find|grep|egrep|fgrep|zgrep|wc|sort|uniq|cut|basename|dirname|realpath|readlink|echo|printf|date|hostname|whoami|id|uname|uptime|free|df|du|mount|findmnt|lsblk|lsb_release|lsns|lsipc|lsmem|lslogins|lsattr|tree|which|whereis|w|who|users|resolvectl\s+status|lscpu|lspci|lsusb|ip\s+(addr|link|route|neigh)|ifconfig|ss|netstat|ps|pidof|pgrep|lsof|getent|groups|journalctl|dmesg|systemd-detect-virt|timedatectl|hostnamectl|arch|nproc|vmstat|iostat|lsmod|modinfo|sha[0-9]+sum|md5sum|test|\[|getenforce|sestatus|aa-status|openssl\s+(version|list)|ufw\s+status|iptables\s+-(L|S)\b|nft\s+list|fail2ban-client\s+status|lastlog|last|systemctl\s+(status|is-active|is-enabled|is-failed|list-units|list-unit-files|list-timers|list-dependencies|show|cat)\b)(?:\s|$|\|)'
 category = "recon_readonly"
 action = "classify"
 risk = "read_only"

@@ -1,6 +1,8 @@
 # AInguard operations console
 
-Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0024_usage_lookup.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
+[Watch the 64-second demo](assets/ainguard-demo.mp4) or [follow the illustrated walkthrough](console-tour.md). It covers fleet links, scheduled checks, a SQLite version comparison and a custom Node.js task. All screenshots use simulated fleet data.
+
+Build the node and run `cargo run -p ainguard-node -- migrate` with the same configuration used by the node before deploying the updated console. Apply all migrations through `0025_advisory_tasks.sql`, including `0015_task_verification.sql` for per-step goal checks and `0016_software_inventory.sql` for measured software. See the [upgrade guide](upgrade.md). Restart the updated node and reload the console. No frontend build or external font/icon service is required.
 
 ## Asset profiles
 
@@ -91,7 +93,9 @@ Use **Ctrl+K** (macOS: **Cmd+K**) to find a page. Task details use `#task/<uuid>
 
 Each asset has its own heading with dispatch time, duration and exit code. Multiple attempts are grouped as numbered steps. Execution state and goal verification are separate: a command can succeed without meeting its goal. Review the reason, command, stdout and stderr together. Command text wraps without displacing the hostname.
 
-![A version check on two platforms with separate commands and stdout](assets/console-result.png)
+For example, the scheduled question “Check whether UFW is active on both API servers” asks for a status report. Both agents can answer it successfully even if one reports an inactive firewall.
+
+![Both firewall checks completed and verified, but api-02 reports inactive](assets/console-result.png)
 
 ## Fleet API migration
 
@@ -113,13 +117,29 @@ Use a CVE or stable `ADV-` ID. Entries without CVEs get a source-scoped ID based
 
 ### Additional context and research
 
-Enter an ID in **Mitigations → Review inventory**. Unknown IDs create unverified local worksheets. No recipe is required. In **Threat intelligence**, enter **Additional context** manually or choose **Research**. The latter requires `PARALLEL_API_KEY` in the node's environment at startup and a confirmation for each external request. Only the public CVE or EUVD ID and a fixed patch-review prompt are sent to Parallel Responses (low effort); API charges may apply. Drafts are untrusted plain text. Verify sources and save notes before leaving.
+Enter an ID in **Mitigations → Review inventory**. Unknown IDs create unverified local worksheets. No recipe is required. In **Threat intelligence**, select an advisory in the left **Feed**. Review its history and edit the **Parameters** in the middle. The right **Assets** pane shows the saved comparison, including hosts with stale, incomplete or missing evidence. Searching the asset list does not save or reset the worksheet. On narrow screens the panes stack.
+
+Click **Research** once to search public bulletins via Parallel's [MCP endpoint](https://mcp.parallel.ai/mcp). No Parallel account or API key is needed. The node sends only a public CVE or EUVD ID in fixed search queries. Local ADV identifiers cannot be searched. Results are unverified excerpts with source links, not automatic mappings. Use **Add to context** to copy a selected excerpt into your notes, then **Save context** to keep it. A search that finds nothing does not rule out exposure. If the public service is unavailable or rate-limited, retry later or enter context manually.
+
+### Convert an advisory to a task
+
+Choose **Convert Entry to Task** in **Parameters**. The selected local model drafts a question from the advisory ID, recent publisher descriptions, saved package mapping, current reviewed ranges and saved notes. Unsaved edits are not used. Research is optional; the draft does not contact Parallel or query any asset. If a cloud provider is selected, switch to a working loopback model under **Settings → AI provider**.
+
+Review the question, correct any product or version assumptions, and select eligible assets. No hosts are preselected. **Review task** shows the scope; **Run task** is the only step that starts work. The original advisory is linked in task details. Each selected host starts with a fixed, policy-checked software inventory query rather than a model-generated script. Windows lists registered programs; Linux uses the reported package manager (dpkg, RPM, apk or pacman), or checks the OS release if the manager is unknown. The full command result is stored with the task, subject to normal output limits. The local model evaluates a bounded sample prioritizing matches to the question, plus available inventory evidence. Only recognized read-only or package queries are eligible as follow-ups. Monitor agents are ineligible.
+
+Package lists may miss applications deployed as standalone archives, web services or containers. For example, a missing Nu Html Checker package does not rule out a deployed `vnu.war`. If the available evidence cannot establish applicability, treat the result as unknown.
+
+Check the evidence on each host. **Affected**, **not affected** and **unknown** are model assessments, not proof of vulnerability or protection. A successful task is not a clean bill of health. The task does not change the saved mapping or automatically start mitigation.
+
+### Compare inventory
 
 Include a line such as `Package: php8.1-cli` and click **Use package in inventory check** to populate the package field. This does not save a mapping or run a command. Confirm the installed name, exact version or vendor release rules and choose **Save & compare inventory**. Neither research nor an inventory match verifies mitigation. For ongoing verification, configure a reviewed `mitigation_catalog` check set and select a first test host (canary) before promoting checks.
 
-![A saved note and proposed package comparison on a fictional advisory](assets/console-advisory.png)
+![SQLite CVE-2025-6965 with the Ubuntu package rule and per-host assessments](assets/console-advisory.png)
 
 ### Review package applicability
+
+See the [SQLite walkthrough](console-tour.md#0027--review-the-sqlite-advisory) for examples just below and exactly at Ubuntu’s first fixed build.
 
 Map the advisory to the installed binary package name, not necessarily the vendor’s source package name. Matching ignores case and accepts Debian multiarch suffixes (for example `example` matches `example:amd64`). Use a literal version for candidate matching or expand **Vendor version ranges** and choose **Add release rule**. Check the original vendor notice before confirming. Enter a public HTTPS bulletin URL without secrets; it is recorded in the audit log, not fetched or independently validated. **Reassess inventory** reads the latest observations without running commands.
 

@@ -91,6 +91,7 @@ async fn isolated_translation_and_verified_follow_up() -> anyhow::Result<()> {
         "Identify the OS",
         &agents,
         false,
+        false,
     )
     .await?;
     assert_eq!(commands[&agents[0].0].command, "uname -s");
@@ -102,10 +103,25 @@ async fn isolated_translation_and_verified_follow_up() -> anyhow::Result<()> {
         "List installed programs",
         &agents[2..],
         false,
+        false,
     )
     .await?;
     assert_eq!(
         inventory[&agents[2].0].command,
+        ainguard_common::software::WINDOWS_PROGRAMS
+    );
+    // An advisory mentioning archives or containers must not be translated
+    // into a compound script or abort the other host's assessment.
+    sqlx::query("UPDATE asset_context SET frame=frame||'{\"pkg_manager\":\"apt-get\"}'::jsonb WHERE agent_id=$1")
+        .bind(agents[0].0).execute(&pool).await?;
+    let checks = translate_with_template(
+        &ctx, &ctx.ask_prompt_template,
+        "For CVE-2026-161211, is Nu Html Checker (vnu) before 26.12.22 deployed as a service via vnu.war or Docker?",
+        &[agents[0].clone(),agents[2].clone()],false,true,
+    ).await?;
+    assert_eq!(checks[&agents[0].0].command, "dpkg -l");
+    assert_eq!(
+        checks[&agents[2].0].command,
         ainguard_common::software::WINDOWS_PROGRAMS
     );
     let agent = agents[0].0;
