@@ -433,17 +433,21 @@ async function submitAsk() {
   const targets = formTargets("ask");
   if (!targets) return;
   const scope = describeScope(targets);
-  if (!await confirmDialog("Review task", cmd + "\n\nTargets: " + scope, {okLabel: "Run task"})) return;
+  const advisory_id = askAdvisory;
+  const title = advisory_id ? "Review read-only assessment · " + advisory_id : "Review task";
+  if (!await confirmDialog(title, cmd + "\n\nTargets: " + scope, {okLabel: "Run task"})) return;
   const update_check = $("#ask-update").checked;
   const origin = location.hash;
   closeAskModal();
-  $("#prompt").value = "";
-  $("#ask-input").value = "";
+  if (!advisory_id) {
+    $("#prompt").value = "";
+    $("#ask-input").value = "";
+  }
   const notice = taskToast();
   try {
     const res = await api("/api/ask", {
       method: "POST",
-      body: JSON.stringify({ question: cmd, targets, update_check }),
+      body: JSON.stringify({ question: cmd, targets, update_check, advisory_id }),
     });
     state.lastSkipped = (res.skipped || []).length
       ? { askId: res.ask_id, skipped: res.skipped }
@@ -458,8 +462,9 @@ async function submitAsk() {
     if (location.hash === origin) switchTab("asks");
   } catch (e) {
     notice.failed(e.message || "The node did not return a response.");
-    if (!$("#ask-input").value && $("#ask-modal-overlay").classList.contains("hidden")) {
-      $("#ask-input").value = cmd;
+    if ($("#ask-modal-overlay").classList.contains("hidden")) {
+      if (advisory_id && location.hash === origin) openAskModal({advisory_id, question:cmd});
+      else if (!advisory_id && !$("#ask-input").value) $("#ask-input").value = cmd;
     }
   }
 }
@@ -1272,14 +1277,32 @@ $("#refresh-btn").addEventListener("click", () => refreshAll());
 
 /* ---------------------------------------------------------- ask modal */
 
-function openAskModal() {
-  renderTargets("ask", inventoryTargets());
+let askAdvisory, previousQuestion;
+function openAskModal(proposal) {
+  askAdvisory = proposal?.advisory_id;
+  const assessment = Boolean(askAdvisory);
+  if (assessment) {
+    previousQuestion = $("#ask-input").value;
+    $("#ask-input").value = proposal.question;
+  }
+  $("#ask-title").textContent = assessment ? "Review advisory assessment" : "Run a task";
+  $("#ask-source").classList.toggle("hidden", !assessment);
+  $("#ask-source").textContent = assessment ? askAdvisory + " · Local model draft. Review the question and choose assets. Each reports its package or program list for local assessment. Only read-only checks are allowed." : "";
+  $("#ask-label").textContent = assessment ? "Proposed question · edit before running" : "Task instructions";
+  $("#ask-input").rows = assessment ? 6 : 3;
+  $("#ask-btn").textContent = assessment ? "Review task" : "Run task";
+  renderTargets("ask", assessment ? [] : inventoryTargets());
+  $("#ask-update").closest("label").classList.toggle("hidden", assessment);
   $("#ask-update").checked = false;
   $("#ask-modal-overlay").classList.remove("hidden");
   $("#ask-input").focus();
 }
 
 function closeAskModal() {
+  if (askAdvisory) {
+    $("#ask-input").value = previousQuestion;
+    askAdvisory = undefined;
+  }
   $("#ask-modal-overlay").classList.add("hidden");
 }
 

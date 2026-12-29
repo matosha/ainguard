@@ -162,6 +162,7 @@ pub(crate) async fn queue_follow_up(
     inst: &InstructionRow,
     proposed: &str,
     update_check: bool,
+    advisory: bool,
 ) -> Result<String, sqlx::Error> {
     use crate::ask_translate::{SystemType, alternate_update_query, gate_command};
     use ainguard_common::contract::Risk;
@@ -210,6 +211,9 @@ pub(crate) async fn queue_follow_up(
         } => ("pending", risk),
         Decision::Deny { reason, .. } => return Ok(format!("Follow-up blocked: {reason}")),
         Decision::RequiresApproval { risk, .. } | Decision::Allow { risk } => {
+            if advisory {
+                return Ok("Advisory assessment blocked a non-query follow-up.".into());
+            }
             if ctx.config.blast.paused {
                 return Ok("Change work is paused.".into());
             }

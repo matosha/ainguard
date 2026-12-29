@@ -201,8 +201,25 @@ impl Providers {
     }
 
     pub async fn chat(&self, system: &str, user: &str) -> Result<String> {
-        // Never hold the settings lock during inference. Existing requests finish normally.
-        let client = self.0.read().await.client.clone();
+        self.chat_for_task(system, user, false).await
+    }
+
+    /// Check locality and take the client snapshot under the same lock. A
+    /// simultaneous settings change must not redirect an advisory to the cloud.
+    pub async fn chat_for_task(
+        &self,
+        system: &str,
+        user: &str,
+        local_only: bool,
+    ) -> Result<String> {
+        let client = {
+            let active = self.0.read().await;
+            ensure!(
+                !local_only || !active.external,
+                "Select a local loopback model in Settings → AI provider for advisory assessments."
+            );
+            active.client.clone()
+        };
         let start = std::time::Instant::now();
         let skipped = client.cooldown() > 0;
         let result = client.chat(system, user).await;
@@ -315,6 +332,24 @@ impl Providers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn local_tasks_refuse_external_profiles_before_inference() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let config = LlmConfig {
+            base_url: "https://provider.invalid".into(),
+            allow_external_processing: true,
+            ..Default::default()
+        };
+        let active = Active::new(Uuid::new_v4(), "external", &config, false).unwrap();
+        let providers = Providers(RwLock::new(active), tokio::sync::Mutex::new(()));
+        let err = providers
+            .chat_for_task("system", "advisory", true)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("local loopback"));
+        assert!(providers.status().await.2.last_request.is_none());
+    }
 
     #[test]
     fn only_report_rates_for_usable_samples() {

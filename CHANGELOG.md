@@ -11,18 +11,24 @@ breaking changes; they will be listed here under `### Changed` or
 
 ## [Unreleased]
 
+### Security
+
+- Recognize filtered Windows installed-program lookups and additional system queries without approval in execution modes. Check query pipelines at both ends and deny known secret stores, credential names and environment dumps. Upgrade the node and agents together; Monitor remains inventory-only.
+
 ### Added
 
 - Request fresh, locally enabled inventory from **Fleet → Details**. Optional package paths require a separate `package-paths.enabled` marker on the agent.
 - Group assets, advisories, mitigation plans, tasks, schedules, steps, sessions and enrollment keys with searchable labels.
-- Start a local advisory review without an approved recipe. Save context by hand or request a draft from Parallel with a node-side API key and per-request confirmation.
+- Convert a feed entry into an editable, local-model assessment question. Choose targets and confirm before running a query-only task linked to the advisory. Each host starts with a fixed inventory query so an unsupported model-generated script cannot block the entire assessment. Requires node migration `0025_advisory_tasks.sql`.
+- Review advisories in three panes: Feed, Parameters and Assets. Research public CVE and EUVD identifiers in one click with Parallel MCP, without a provider key. Review linked excerpts before adding them to notes.
 
 ### Changed
 
+- Refresh the console screenshots and [64-second demonstration](docs/assets/ainguard-demo.mp4). The [text walkthrough](docs/console-tour.md) covers a simulated 384-host fleet, scheduled firewall checks, a SQLite advisory and Node.js version filtering.
 - **Enrollment default:** CLI binding keys now default to **Moderate**, which permits automatic package changes and recognized service restarts. Specify `--mode monitor` for inventory only. Existing enrollments are unaffected.
 - Software usage opens empty. Search by package, asset or version prefix. `GET /api/usage` now returns at most 100 results and a `next` cursor instead of using offsets.
 - Task details group attempts by asset and separate execution state, goal verification, commands and output.
-- Apply [migrations 0023 and 0024](docs/upgrade.md) before upgrading agents. Allow time for index creation on large software inventories.
+- Apply [migrations 0023–0025](docs/upgrade.md) before upgrading agents. Allow time for index creation on large software inventories.
 
 ### Removed
 

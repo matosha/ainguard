@@ -172,11 +172,18 @@ pub async fn translate_with_template(
     question: &str,
     agents: &[(Uuid, String)], // (agent_id, hostname)
     update_check: bool,
+    advisory: bool,
 ) -> anyhow::Result<std::collections::HashMap<Uuid, TranslatedCommand>> {
     if agents.is_empty() {
         bail!("no target agents");
     }
 
+    if advisory {
+        let (_, external, _) = ctx.llm.status().await;
+        if external {
+            bail!("Select a local loopback model to assess advisories.");
+        }
+    }
     let mut commands = std::collections::HashMap::with_capacity(agents.len());
     for (agent_id, hostname) in agents {
         let (os, frame): (String, serde_json::Value) = sqlx::query_as(
@@ -187,6 +194,10 @@ pub async fn translate_with_template(
         .fetch_one(&ctx.pool)
         .await?;
         let mut asset = Asset::new(*agent_id, hostname, &os, &frame)?;
+        if advisory {
+            commands.insert(*agent_id, advisory_inventory(asset.system)?);
+            continue;
+        }
         if let Some(snapshot) = crate::software::context(&ctx.pool, *agent_id, question).await? {
             asset.data["measured_software"] = snapshot;
         }
@@ -202,6 +213,34 @@ pub async fn translate_with_template(
     Ok(commands)
 }
 
+/// Start assessments with one known inventory query. Neither untrusted feed
+/// text nor model-generated shell goes into this command. Both policy gates
+/// still apply, and the local model evaluates the evidence against the goal.
+fn advisory_inventory(system: SystemType) -> anyhow::Result<TranslatedCommand> {
+    let (command, risk) = match system.platform.as_str() {
+        "windows" => (ainguard_common::software::WINDOWS_PROGRAMS, Risk::ReadOnly),
+        "linux" => match system.pkg_manager.as_str() {
+            "apt" | "apt-get" | "dpkg" => ("dpkg -l", Risk::PkgQuery),
+            "rpm" | "dnf" | "yum" | "zypper" => ("rpm -qa", Risk::PkgQuery),
+            "apk" => ("apk info -v", Risk::PkgQuery),
+            "pacman" => ("pacman -Q", Risk::PkgQuery),
+            // Let verification identify the appropriate follow-up rather
+            // than guessing the package manager on an unknown distribution.
+            _ => ("cat /etc/os-release", Risk::ReadOnly),
+        },
+        _ => bail!(
+            "No read-only advisory inventory check for {}",
+            system.platform
+        ),
+    };
+    Ok(TranslatedCommand {
+        system,
+        command: command.into(),
+        purpose: "Collect local inventory evidence for the advisory assessment".into(),
+        risk,
+    })
+}
+
 // Scheduled checks never accept arbitrary model-generated shell. Both the
 // primary and the alternate are fixed package queries, still subject to policy.
 const APT: &str = "apt list --upgradable";
@@ -211,8 +250,7 @@ const ZYPPER: &str = "zypper list-updates";
 const APK: &str = "apk list --upgradable";
 const PACMAN: &str = "pacman -Qu";
 const WINGET: &str = "winget list --upgrade-available";
-const DETECT: &str = "if command -v apt >/dev/null; then apt list --upgradable; elif command -v dnf >/dev/null; then dnf list --updates; elif command -v yum >/dev/null; then yum list updates; elif command -v zypper >/dev/null; then zypper list-updates; elif command -v apk >/dev/null; then apk list --upgradable; elif command -v pacman >/dev/null; then pacman -Qu; else echo 'No supported package manager' >&2; exit 1; fi";
-const ALTERNATE: &str = "if command -v apt-get >/dev/null; then apt-get --simulate upgrade; elif command -v dnf >/dev/null; then dnf check-update || test $? -eq 100; elif command -v yum >/dev/null; then yum check-update || test $? -eq 100; elif command -v zypper >/dev/null; then zypper list-patches; elif command -v apk >/dev/null; then apk version -l '<'; else echo 'No alternate update source' >&2; exit 1; fi";
+use ainguard_common::policy::query::{ALTERNATE, DETECT};
 
 fn update_options(st: &SystemType) -> (&'static str, &'static str) {
     if st.platform == "windows" {
@@ -486,6 +524,39 @@ mod tests {
         Asset, SystemType, Uuid, alternate_update_query, command_matches, shell_syntax_ok,
         update_options,
     };
+
+    #[tokio::test]
+    async fn advisory_inventory_passes_both_default_gates() {
+        use ainguard_common::policy::{Decision, EvalContext, Mode, PolicyEngine};
+        let policy = PolicyEngine::from_default().unwrap();
+        for manager in [
+            "apt-get", "apt", "dpkg", "rpm", "dnf", "yum", "zypper", "pacman", "apk", "unknown",
+            "winget",
+        ] {
+            let frame = serde_json::json!({"pkg_manager":manager,"container":true});
+            let mut system = SystemType::from_frame(&frame);
+            system.platform = if manager == "winget" {
+                "windows"
+            } else {
+                "linux"
+            }
+            .into();
+            let check = super::advisory_inventory(system).unwrap();
+            assert!(command_matches(&check.system.platform, &check.command).await);
+            assert!(!crate::blast::is_change(check.risk));
+            for mode in [Mode::Passive, Mode::Moderate, Mode::Aggressive] {
+                assert_eq!(
+                    policy.evaluate(&check.command, mode, &EvalContext::from_frame(&frame)),
+                    Decision::Allow { risk: check.risk },
+                    "{manager}"
+                );
+            }
+            assert!(matches!(
+                policy.evaluate(&check.command, Mode::Monitor, &EvalContext::default()),
+                Decision::Deny { .. }
+            ));
+        }
+    }
 
     #[tokio::test]
     async fn update_queries_are_distinct_and_pass_passive_policy() {

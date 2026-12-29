@@ -57,11 +57,19 @@
     <article><h2>Recent activity <a href="#history">View history →</a></h2><div id="feed"></div></article>
   </section>
   <section class="workspace hidden" id="advisories-view">
-    <article><h2>Vulnerability inbox</h2><form class="tools" id="intel-query"><input id="intel-q" aria-label="Search advisory" placeholder="CVE, product, title or label"><select id="intel-filter" aria-label="Advisory filter"><option value="">All advisories</option><option value="relevant">Inventory matches</option><option value="review">Version rules need review</option><option value="critical">CVSS ≥ 9</option><option value="kev">Known exploited</option><option value="no_patch">No patch available</option><option value="unknown">Patch status unknown</option><option value="guidance">Guidance available</option><option value="unmapped">Needs mapping</option></select><button class="btn primary">Search</button></form>
-    <p class="hint">Inventory matches first, then known exploitation, active use, severity and probability. A product match is not proof of vulnerability.</p>
-    <details><summary>Sources &amp; import</summary><div id="intel-sources"></div><p class="hint">ENISA returns recent entries. CISA imports its full known-exploited catalog from cisagov/kev-data. Pausing stops future scheduled requests, not manual syncs or in-flight downloads.</p><details><summary>Sync history · latest 50</summary><div id="feed-history"></div></details><h3>Import historical documents</h3><input id="feed-file" type="file" accept=".json,.xml,.rss,.atom" aria-label="Load archive up to 1 MiB"><p class="hint">Load a file or paste one document (1 MiB, 5,000 IDs maximum). Use a distinct source name for each historical snapshot.</p><form id="intel-import" class="tools"><input required maxlength="80" placeholder="Source name" aria-label="Source name"><textarea required placeholder="Paste RSS, Atom, JSON or the ENISA exploited feed URL" aria-label="Advisory document"></textarea><label><input id="feed-archive" type="checkbox"> Historical · preserve current reports</label><button class="btn small">Import for review</button></form></details></article>
-    <article id="intel-detail" class="hidden"></article>
-    <article><div id="intel-list"></div><div class="tools"><button class="btn small" id="intel-prev">Previous</button><button class="btn small" id="intel-next">Next</button></div></article>
+    <article class="intel-feed" aria-label="Advisory feed">
+      <h2>Feed <small id="intel-count"></small></h2>
+      <form class="tools" id="intel-query"><input id="intel-q" aria-label="Search advisory" placeholder="CVE, product, title or label"><select id="intel-filter" aria-label="Advisory filter"><option value="">All advisories</option><option value="relevant">Inventory matches</option><option value="review">Version rules need review</option><option value="critical">CVSS ≥ 9</option><option value="kev">Known exploited</option><option value="no_patch">No patch available</option><option value="unknown">Patch status unknown</option><option value="guidance">Guidance available</option><option value="unmapped">Needs mapping</option></select><button class="btn primary">Search</button></form>
+      <details><summary>Sources &amp; import</summary><div id="intel-sources"></div><p class="hint">ENISA returns recent entries. CISA imports its full known-exploited catalog from cisagov/kev-data. Pausing stops future scheduled requests, not manual syncs or in-flight downloads.</p><details><summary>Sync history · latest 50</summary><div id="feed-history"></div></details><h3>Import historical documents</h3><input id="feed-file" type="file" accept=".json,.xml,.rss,.atom" aria-label="Load archive up to 1 MiB"><p class="hint">Load a file or paste one document (1 MiB, 5,000 IDs maximum). Use a distinct source name for each historical snapshot.</p><form id="intel-import" class="tools"><input required maxlength="80" placeholder="Source name" aria-label="Source name"><textarea required placeholder="Paste RSS, Atom, JSON or the ENISA exploited feed URL" aria-label="Advisory document"></textarea><label><input id="feed-archive" type="checkbox"> Historical · preserve current reports</label><button class="btn small">Import for review</button></form></details>
+      <div id="intel-list"></div>
+      <div class="tools intel-pages"><button class="btn small" id="intel-prev">Previous</button><button class="btn small" id="intel-next">Next</button></div>
+    </article>
+    <article id="intel-detail" aria-label="Advisory parameters">
+      <h2>Parameters</h2><p class="hint">Select an advisory in the feed to review its details.</p>
+    </article>
+    <article id="intel-assets" aria-label="Asset assessments">
+      <h2>Assets</h2><p class="hint">Select an advisory to see inventory matches and unknowns.</p>
+    </article>
   </section>
   <section class="workspace hidden" id="mitigations-view">
     <article><h2>Mitigation assurance</h2>
@@ -189,11 +197,12 @@
   <div class="ask-modal-overlay hidden" id="ask-modal-overlay">
     <div class="ask-modal">
       <div class="ask-modal-header">
-        <h2>Run a task</h2>
+        <h2 id="ask-title">Run a task</h2>
         <button class="ask-modal-close" id="ask-modal-close" type="button" aria-label="Close">✕</button>
       </div>
       <form id="ask-form" autocomplete="off" class="ask-modal-body">
-        <label for="ask-input">Task instructions</label>
+        <p id="ask-source" class="hint hidden"></p>
+        <label for="ask-input" id="ask-label">Task instructions</label>
         <textarea id="ask-input" class="ask-input" rows="3" required maxlength="4096"
                   placeholder="Which package updates are pending?"></textarea>
         <label class="check"><input type="checkbox" id="ask-update"> Update review only · try one alternate query on failure</label>

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+mod advisory_task;
 mod console;
 mod fleet;
 mod labels;
@@ -88,6 +89,10 @@ pub fn web_router(state: AppState) -> Router {
             axum::routing::put(research::save),
         )
         .route("/advisories/{id}/research", post(research::research))
+        .route(
+            "/advisories/{id}/task-question",
+            post(advisory_task::propose),
+        )
         .route("/approvals", get(approvals))
         .route("/approvals/count", get(approval_count))
         .route("/approvals/{id}/approve", post(approval_approve))
@@ -488,6 +493,8 @@ struct AskRequest {
     #[serde(default)]
     targets: Option<AskTargets>,
     #[serde(default)]
+    advisory_id: Option<String>,
+    #[serde(default)]
     update_check: bool,
     #[serde(default = "default_timeout")]
     timeout_secs: i32,
@@ -563,12 +570,31 @@ async fn ask(
             "question exceeds 4096 characters",
         ));
     }
+    let mode = if let Some(id) = req.advisory_id.as_deref() {
+        if req.update_check
+            || !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM advisory_cases WHERE id=$1)",
+            )
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "advisory_task",
+                "Choose an existing advisory and turn off update-only review.",
+            ));
+        }
+        TaskMode::Advisory(id)
+    } else {
+        TaskMode::ask(req.update_check)
+    };
     let timeout_secs = req.timeout_secs.clamp(1, 3600);
     let (target_kind, targets) = resolve_targets(&state, req.targets).await?;
     fan_out_ask(
         &state,
         &question,
-        TaskMode::ask(req.update_check),
+        mode,
         "operator",
         &target_kind,
         targets,
@@ -700,13 +726,14 @@ fn pause_holding(paused: bool, risk: Risk) -> Option<String> {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum TaskMode {
+enum TaskMode<'a> {
+    Advisory(&'a str),
     Single,
     UpdateCheck,
     Probe,
 }
 
-impl TaskMode {
+impl TaskMode<'_> {
     fn ask(update_check: bool) -> Self {
         if update_check {
             Self::UpdateCheck
@@ -748,7 +775,7 @@ impl TaskMode {
 async fn fan_out_ask(
     state: &AppState,
     question: &str,
-    mode: TaskMode,
+    mode: TaskMode<'_>,
     actor: &str,
     target_kind: &str,
     targets: Vec<(Uuid, String)>,
@@ -766,6 +793,10 @@ async fn fan_out_ask(
         _ => ("ask", &state.planner.ask_prompt_template),
     };
     let update_check = mode == TaskMode::UpdateCheck;
+    let advisory_id = match mode {
+        TaskMode::Advisory(id) => Some(id),
+        _ => None,
+    };
     // Translate independently for every selected asset.
     let translation = crate::ask_translate::translate_with_template(
         &state.planner,
@@ -773,6 +804,7 @@ async fn fan_out_ask(
         question,
         &targets,
         update_check,
+        advisory_id.is_some(),
     )
     .await
     .map_err(|e| {
@@ -835,6 +867,17 @@ async fn fan_out_ask(
             }
         };
 
+        if advisory_id.is_some() && (status != "pending" || crate::blast::is_change(effective_risk))
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "advisory_query_only",
+                format!(
+                    "{hostname}: policy does not allow the built-in inventory query for this asset. Check the node policy and agent mode. Nothing was queued."
+                ),
+            ));
+        }
+
         // Fleet-wide admission, now that there is a risk to admit on. Held
         // rather than refused outright, so one install-risk translation among
         // read-only ones does not take the operator's visibility away with it.
@@ -867,13 +910,14 @@ async fn fan_out_ask(
     }
 
     let ask_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO asks (question, target, kind, update_check, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO asks (question, target, kind, update_check, created_by, advisory_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(question)
     .bind(target_kind)
     .bind(kind)
     .bind(update_check)
     .bind(actor)
+    .bind(advisory_id)
     .fetch_one(&state.pool)
     .await?;
 
@@ -1198,6 +1242,7 @@ struct AskDetailTarget {
 #[derive(Serialize)]
 struct AskDetailView {
     id: Uuid,
+    advisory_id: Option<String>,
     question: String,
     target: String,
     kind: String,
@@ -1210,12 +1255,14 @@ async fn ask_detail(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<AskDetailView>, ApiError> {
-    let meta: Option<(String, String, String, DateTime<Utc>)> =
-        sqlx::query_as("SELECT question, target, kind, created_at FROM asks WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&state.pool)
-            .await?;
-    let Some((question, target, kind, created_at)) = meta else {
+    type Meta = (String, String, String, DateTime<Utc>, Option<String>);
+    let meta: Option<Meta> = sqlx::query_as(
+        "SELECT question, target, kind, created_at, advisory_id FROM asks WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((question, target, kind, created_at, advisory_id)) = meta else {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             "no_such_ask",
@@ -1274,6 +1321,7 @@ async fn ask_detail(
 
     Ok(axum::Json(AskDetailView {
         id,
+        advisory_id,
         question,
         target,
         kind,

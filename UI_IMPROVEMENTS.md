@@ -1,6 +1,6 @@
 # AInguard console implementation notes
 
-For current behavior see the [operations console](docs/operations-console.md). For installation see the [README](README.md). This page replaces the earlier tab-based UI proposal.
+For current behavior see the [operations console](docs/operations-console.md). For installation see the [README](README.md). See the [console tour](docs/console-tour.md) for examples rendered with simulated data.
 
 | Source | Responsibility |
 | --- | --- |
@@ -15,8 +15,9 @@ For current behavior see the [operations console](docs/operations-console.md). F
 | `crates/node/web/profile.js` | Asset drawer and lazily loaded command history |
 | `crates/node/web/usage.js` and `crates/node/src/api/web/usage.rs` | Explicit prefix searches, cursor pages and flat software observations |
 | `crates/node/web/labels.js` and `crates/node/src/api/web/labels.rs` | Object directory, label filters and concurrent edit checks |
-| `crates/node/web/intelligence.js`, `mitigations.js` and `crates/node/src/api/web/research.rs` | Advisory notes, external drafts, inventory comparisons and verification workflows |
-| `crates/node/migrations/0023_operator_context.sql` and `0024_usage_lookup.sql` | Inventory requests, labels, operator records, advisory notes and package lookup |
+| `crates/node/web/intelligence.js` and `mitigations.js` | Feed, editable parameters, asset comparisons and mitigation workflows |
+| `crates/node/src/api/web/research.rs` and `advisory_task.rs` | Public ID searches via Parallel and separate local assessment drafts |
+| `crates/node/migrations/0023_operator_context.sql`, `0024_usage_lookup.sql` and `0025_advisory_tasks.sql` | Inventory requests, labels, advisory notes, package lookup and task provenance |
 
 The sidebar and favicon use [the original logo](ainguard_image.webp); the README uses a [wide rendering](docs/assets/ainguard-banner.png). Release builds embed the assets. No separate web server is required.
 

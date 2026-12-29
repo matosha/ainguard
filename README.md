@@ -6,7 +6,7 @@
 
 **A self-hosted fleet maintenance and security console for homelabs and infrastructure teams.** AInguard uses an AI planner to turn maintenance questions into tasks. You choose the hosts, set the operating mode and review the results in one place.
 
-**[▶ 24-second demo · MP4, 1080p](docs/assets/ainguard-demo.mp4)** · [Quick start](#start-a-local-node) · [Operator manual](docs/user-manual.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
+**[▶ Watch the 64-second demo · MP4, 1080p](docs/assets/ainguard-demo.mp4)** · [Illustrated walkthrough](docs/console-tour.md) · [Quick start](#start-a-local-node) · [Operator manual](docs/user-manual.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
 > [!WARNING]
 > **Experimental software — Community Preview**
@@ -19,23 +19,25 @@
 
 - **Fleet → Details → Refresh Context** requests new measurements without dispatching a shell command. Hardware, software and package paths have separate [local opt-ins](docs/operations-console.md#asset-profiles).
 - **Software usage** starts empty. Search by package, asset name or version prefix to compare observations across Windows and Linux.
-- **Mitigations → Review inventory** opens a local advisory review without requiring a check set. Add notes or request optional web research, then review the package mapping before comparing versions.
+- **Threat intelligence** puts the feed, package rules and per-asset evidence side by side. [Research a public ID](docs/operations-console.md#additional-context-and-research) or [draft an assessment with a local model](docs/operations-console.md#convert-an-advisory-to-a-task). Drafting selects no targets and runs no commands.
 - **Task details** groups steps by asset. Compare the command's exit status with the separate assessment of whether it achieved the goal.
 
 This is a **source-only prerelease**. The current branch includes changes since v0.2.0-alpha. Read the [migration and backup instructions](docs/upgrade.md) before starting a new node binary.
 
 ## From a question to a maintenance decision
 
-“Which package updates are pending?” is a simple question until the answer is spread across a dozen machines. AInguard lets you review selected hosts together, see which ones returned results and record what still needs attention. You can run the console on your own infrastructure without a subscription.
+Which hosts still have an affected SQLite package? Which build machines have Node.js below 26? The [console tour](docs/console-tour.md) follows both questions from a fleet of 384 agents to individual package builds.
 
 ![AInguard overview showing a fictional fleet, connectivity, pending decisions and recent activity](docs/assets/console-overview.png)
 
-*Screenshots use fictional data. The [24-second demo](docs/assets/ainguard-demo.mp4) shows the earlier v0.2.0-alpha interface.*
+*The video and screenshots use simulated assets and task responses. The SQLite comparison uses a published Ubuntu fix.*
 
-1. **Check the fleet.** Review connectivity and active sessions. A connected agent is not necessarily a healthy host.
-2. **Choose the scope.** Select eligible hosts and review the task before submitting it. Update review uses package metadata and does not install updates.
-3. **Compare the results.** Open a run to see each host’s outcome. Use Approvals to review operations that need a decision.
-4. **Group related work.** Use Labels across assets, tasks, schedules and advisories. Export seven days of aggregate instruction counts from Node health.
+| In the [demo](docs/assets/ainguard-demo.mp4) | What to look for |
+| --- | --- |
+| 00:00 · Fleet | Follow a connected-agent count to an individual Ubuntu host. |
+| 00:14 · Schedules | See why a verified firewall check can still require attention. |
+| 00:27 · Threat intelligence | Compare two builds of `libsqlite3-0` against the fix for [CVE-2025-6965](https://ubuntu.com/security/CVE-2025-6965). |
+| 00:44.5 · Custom task | Find two build hosts below Node.js 26 and exclude the one at 26.0.0. |
 
 <details>
 <summary>Compare software, refresh an asset and group work by label</summary>
@@ -44,7 +46,7 @@ This is a **source-only prerelease**. The current branch includes changes since 
 
 ![An opt-in asset profile with memory, disk space, uptime and agent identity](docs/assets/console-profile.png)
 
-![The lab label groups three assets, a schedule and a task](docs/assets/console-labels.png)
+![The lab label groups five assets, a schedule and a task](docs/assets/console-labels.png)
 
 </details>
 
@@ -53,7 +55,7 @@ This is a **source-only prerelease**. The current branch includes changes since 
 
 ![Mitigation assurance lets operators start an inventory review without an approved check set](docs/assets/console-mitigations.png)
 
-![A fictional advisory with additional context, package comparison and per-host evidence](docs/assets/console-advisory.png)
+![SQLite advisory with a reviewed Ubuntu 22.04 threshold and two different package verdicts](docs/assets/console-advisory.png)
 
 </details>
 
@@ -67,11 +69,15 @@ This is a **source-only prerelease**. The current branch includes changes since 
 </details>
 
 <details>
-<summary>See task runs and per-host results</summary>
+<summary>See scheduled security checks and custom task results</summary>
+
+![Hourly firewall checks, daily security update reviews and weekday OpenSSL checks](docs/assets/console-schedules.png)
 
 ![Recent manual and scheduled tasks with one run expanded](docs/assets/console-tasks.png)
 
-![Task details comparing OpenSSL versions, commands and verification reasons on Linux and Windows](docs/assets/console-result.png)
+![Both API servers completed the check, but only one reports an active firewall](docs/assets/console-result.png)
+
+![Three build hosts report Node.js versions, two below 26 and one at the cutoff](docs/assets/console-node.png)
 
 </details>
 
@@ -82,7 +88,7 @@ New CLI enrollment keys default to **Moderate**, which allows package changes an
 | Operation | Monitor | Passive | Moderate | Aggressive |
 | --- | --- | --- | --- | --- |
 | Basic inventory and check-ins | Yes | Yes | Yes | Yes |
-| Read-only tasks and package queries | No | Auto | Auto | Auto |
+| Recognized read-only tasks and package queries | No | Auto | Auto | Auto |
 | Package changes | No | Auto | Auto | Auto |
 | Service restarts | No | Approval | Auto | Auto |
 | System reboots | No | Approval | Approval | Auto |
